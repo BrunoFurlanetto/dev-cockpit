@@ -26,7 +26,8 @@ const api: CockpitApi = {
     resize: (id, cols, rows) => ipcRenderer.send(IPC.ptyResize, id, cols, rows),
     kill: (id) => ipcRenderer.send(IPC.ptyKill, id),
     onData: (cb) => subscribe<[string, string]>(IPC.ptyData, cb),
-    onExit: (cb) => subscribe<[PtyExit]>(IPC.ptyExit, cb)
+    onExit: (cb) => subscribe<[PtyExit]>(IPC.ptyExit, cb),
+    onUrl: (cb) => subscribe<[string, string]>(IPC.ptyUrl, cb)
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.windowMinimize),
@@ -61,6 +62,11 @@ const api: CockpitApi = {
     unsubscribeLogs: (id) => ipcRenderer.send(IPC.dockerLogsUnsubscribe, id),
     onLogs: (cb) => subscribe<[string, DockerLogLine[]]>(IPC.dockerLogs, cb),
     startDesktop: () => ipcRenderer.invoke(IPC.dockerStartDesktop)
+  },
+  commands: {
+    list: (id) => ipcRenderer.invoke(IPC.commandsList, id),
+    addCustom: (id, label, command) => ipcRenderer.invoke(IPC.commandsAddCustom, id, label, command),
+    removeCustom: (id, commandId) => ipcRenderer.invoke(IPC.commandsRemoveCustom, id, commandId)
   }
 }
 

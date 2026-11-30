@@ -177,7 +177,7 @@ export function DockerPanel({ project, docker, visible, collapsed, style, onTogg
         {hasCompose ? (
           <>
             <span>Nenhum container deste projeto.</span>
-            <button className="btn" onClick={() => onCommand('compose-up')}>
+            <button className="btn" onClick={() => onCommand('compose:up')}>
               compose up
             </button>
           </>
@@ -295,11 +295,11 @@ export function DockerPanel({ project, docker, visible, collapsed, style, onTogg
         <div style={{ flex: 1 }} />
         {engineUp && hasCompose && !collapsed && (
           <>
-            <button className="mini-btn" onClick={() => onCommand('compose-up')} title="docker compose up -d (abre numa aba do terminal)">
+            <button className="mini-btn" onClick={() => onCommand('compose:up')} title="docker compose up -d (abre numa aba do terminal)">
               compose up
             </button>
             {containers.length > 0 && (
-              <button className="mini-btn" onClick={() => onCommand('compose-down')} title="docker compose down (abre numa aba do terminal)">
+              <button className="mini-btn" onClick={() => onCommand('compose:down')} title="docker compose down (abre numa aba do terminal)">
                 down
               </button>
             )}

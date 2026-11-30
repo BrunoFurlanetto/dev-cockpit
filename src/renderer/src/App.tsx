@@ -1,10 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppConfig, DockerSummary, PanelLayout, ProjectInfo, SavedSession, SavedTerminal, TimeSummary } from '@shared/ipc'
+import type {
+  AppConfig,
+  CommandId,
+  DockerSummary,
+  PanelLayout,
+  ProjectCommand,
+  ProjectInfo,
+  SavedSession,
+  SavedTerminal,
+  TimeSummary
+} from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
 import { Setup } from './components/Setup'
 import { Home } from './components/Home'
 import { ProjectView } from './components/ProjectView'
 import { Toast } from './components/Toast'
+import { Palette, type PaletteItem } from './components/Palette'
+import type { ProjectRequest, ProjectRequestBody } from './requests'
 
 type Screen = 'loading' | 'setup' | 'main'
 
@@ -229,6 +241,110 @@ export function App(): React.JSX.Element {
   const activeProject = openTabs.find((t) => t.id === active)
   const timer = activeProject && !showSetup ? { name: activeProject.name, seconds: time.today[activeProject.id] ?? 0 } : null
 
+  // ---------- Paleta de comandos ----------
+
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [recentPalette, setRecentPalette] = useState<string[]>([])
+  const [requests, setRequests] = useState<Record<string, ProjectRequest>>({})
+  const [projectCommands, setProjectCommands] = useState<Record<string, { commands: ProjectCommand[]; running: CommandId[] }>>({})
+  const nonce = useRef(0)
+
+  const sendRequest = useCallback((projectId: string, req: ProjectRequestBody) => {
+    nonce.current++
+    setRequests((r) => ({ ...r, [projectId]: { ...req, nonce: nonce.current } as ProjectRequest }))
+  }, [])
+
+  const onCommandsChange = useCallback((projectId: string, commands: ProjectCommand[], running: CommandId[]) => {
+    setProjectCommands((m) => ({ ...m, [projectId]: { commands, running } }))
+  }, [])
+
+  // Ctrl K abre a paleta em qualquer lugar (inclusive com o foco no terminal).
+  useEffect(() => {
+    if (screen !== 'main') return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        e.stopPropagation()
+        setPaletteOpen((o) => !o)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [screen])
+
+  const paletteItems: PaletteItem[] = []
+  if (paletteOpen) {
+    const ap = activeProject && !showSetup ? activeProject : null
+    if (ap) {
+      const pc = projectCommands[ap.id]
+      for (const c of pc?.commands ?? []) {
+        const running = pc?.running.includes(c.id)
+        paletteItems.push({
+          id: `cmd:${ap.id}:${c.id}`,
+          group: 'command',
+          label: c.label,
+          keywords: `${c.command} ${c.source}`,
+          icon: '>',
+          meta: running ? 'rodando' : c.command,
+          run: () => sendRequest(ap.id, { type: 'command', commandId: c.id })
+        })
+      }
+    }
+    const openIds = new Set(openTabs.map((t) => t.id))
+    const ordered = [...(projects ?? [])].sort((a, b) => {
+      const rank = (p: ProjectInfo): number => (openIds.has(p.id) ? 0 : pinned.includes(p.id) ? 1 : 2)
+      return rank(a) - rank(b) || (lastOpened[b.id] ?? 0) - (lastOpened[a.id] ?? 0)
+    })
+    for (const p of ordered) {
+      paletteItems.push({
+        id: `project:${p.id}`,
+        group: 'project',
+        label: p.name,
+        keywords: `${p.description} ${p.tags.join(' ')}`,
+        icon: p.initials,
+        meta: openIds.has(p.id) ? 'aberto' : pinned.includes(p.id) ? 'fixado' : undefined,
+        run: () => {
+          setSettingsOpen(false)
+          openProject(p)
+        }
+      })
+    }
+    paletteItems.push({
+      id: 'note:soon',
+      group: 'note',
+      label: 'As notas do vault chegam na Etapa 5',
+      icon: '#',
+      disabled: true,
+      run: () => undefined
+    })
+    const action = (id: string, label: string, run: () => void, shortcut?: string, keywords?: string): void => {
+      paletteItems.push({ id: `action:${id}`, group: 'action', label, run, shortcut, keywords, icon: '*' })
+    }
+    if (ap) {
+      action('claude', 'Nova sessão do Claude', () => sendRequest(ap.id, { type: 'claude' }), 'Ctrl Shift N', 'terminal')
+      action('shell', 'Novo PowerShell', () => sendRequest(ap.id, { type: 'shell' }), undefined, 'terminal pwsh shell')
+      action('panels', 'Mostrar/esconder Vault e Docker', () => sendRequest(ap.id, { type: 'togglePanels' }), undefined, 'painéis layout')
+      action(
+        'pin',
+        pinned.includes(ap.id) ? `Desafixar ${ap.name}` : `Fixar ${ap.name}`,
+        () => togglePin(ap),
+        undefined,
+        'fixar alfinete'
+      )
+      action('close', `Fechar aba ${ap.name}`, () => closeProject(ap.id), undefined, 'fechar projeto')
+    }
+    action('home', 'Ir para Projetos', () => {
+      setSettingsOpen(false)
+      setActive('home')
+    }, undefined, 'home inicio')
+    action('next-tab', 'Próxima aba', () => {
+      const order = ['home', ...openTabs.map((t) => t.id)]
+      setActive(order[(order.indexOf(active) + 1) % order.length])
+    }, 'Ctrl Tab')
+    action('refresh', 'Atualizar lista de projetos', () => void loadProjects(), undefined, 'recarregar pasta')
+    action('settings', 'Configurações', () => setSettingsOpen(true), undefined, 'pastas acento vault')
+  }
+
   return (
     <div className="app">
       <TitleBar
@@ -243,6 +359,7 @@ export function App(): React.JSX.Element {
         }}
         onClose={closeProject}
         onSettings={() => setSettingsOpen(true)}
+        onPalette={screen === 'main' ? () => setPaletteOpen(true) : undefined}
       />
 
       <div className="app-body">
@@ -287,10 +404,21 @@ export function App(): React.JSX.Element {
                   docker={docker}
                   onSessionsChange={(list, current) => onSessionsChange(p.id, list, current)}
                   onLayoutSaved={() => setSavedLayouts((s) => (s.has(p.id) ? s : new Set(s).add(p.id)))}
+                  request={requests[p.id]}
+                  onCommandsChange={(commands, running) => onCommandsChange(p.id, commands, running)}
                 />
               </div>
             ))}
           </>
+        )}
+
+        {paletteOpen && (
+          <Palette
+            items={paletteItems}
+            recent={recentPalette}
+            onUsed={(id) => setRecentPalette((r) => [id, ...r.filter((x) => x !== id)].slice(0, 20))}
+            onClose={() => setPaletteOpen(false)}
+          />
         )}
 
         {toast && (

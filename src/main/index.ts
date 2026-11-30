@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
-import { IPC, type AppConfig, type CommandId, type ContainerAction, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
+import { IPC, type AppConfig, type ContainerAction, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
 import { getConfig, isConfigured, setConfig } from './config'
 import { listProjects, resolveProjectPath } from './projects'
 import {
@@ -15,12 +15,7 @@ import {
   subscribeLogs,
   unsubscribeLogs
 } from './docker'
-
-/** Comandos pré-definidos: o renderer só escolhe o id. */
-const COMMANDS: Record<CommandId, { command: string; title: string }> = {
-  'compose-up': { command: 'docker compose up -d', title: 'compose up' },
-  'compose-down': { command: 'docker compose down', title: 'compose down' }
-}
+import { addCustomCommand, listCommands, removeCustomCommand, resolveCommand } from './commands'
 import { killAll, killSession, resizeSession, shellName, spawnSession, writeSession } from './pty'
 import {
   clearSession,
@@ -159,7 +154,7 @@ function registerIpc(): void {
     return list
   })
 
-  ipcMain.handle(IPC.ptyCreate, (e, opts: PtyCreateOptions): PtyCreated => {
+  ipcMain.handle(IPC.ptyCreate, async (e, opts: PtyCreateOptions): Promise<PtyCreated> => {
     const cfg = getConfig()
     const cwd = resolveProjectPath(cfg.projectsDir, String(opts?.projectId ?? ''))
     if (!cwd) throw new Error('Projeto inválido')
@@ -170,7 +165,8 @@ function registerIpc(): void {
       command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '')
       title = `claude · ${opts.projectId}`
     } else if (kind === 'command') {
-      const def = opts.commandId ? COMMANDS[opts.commandId] : undefined
+      // Só comandos detectados no projeto ou cadastrados pelo usuário.
+      const def = typeof opts.commandId === 'string' ? await resolveCommand(opts.projectId, cwd, opts.commandId) : null
       if (!def) throw new Error('Comando inválido')
       command = def.command
       title = def.title
@@ -232,6 +228,20 @@ function registerIpc(): void {
   ipcMain.on(IPC.dockerLogsSubscribe, (e, id: unknown) => pid(id) && subscribeLogs(pid(id), e.sender))
   ipcMain.on(IPC.dockerLogsUnsubscribe, (e, id: unknown) => pid(id) && unsubscribeLogs(pid(id), e.sender))
   ipcMain.handle(IPC.dockerStartDesktop, () => startDockerDesktop())
+
+  // Comandos do projeto.
+  const projectPath = (id: unknown): string => {
+    const p = resolveProjectPath(getConfig().projectsDir, pid(id))
+    if (!p) throw new Error('Projeto inválido')
+    return p
+  }
+  ipcMain.handle(IPC.commandsList, (_e, id: unknown) => listCommands(pid(id), projectPath(id)))
+  ipcMain.handle(IPC.commandsAddCustom, (_e, id: unknown, label: unknown, command: unknown) =>
+    addCustomCommand(pid(id), projectPath(id), String(label ?? ''), String(command ?? ''))
+  )
+  ipcMain.handle(IPC.commandsRemoveCustom, (_e, id: unknown, commandId: unknown) =>
+    removeCustomCommand(pid(id), projectPath(id), pid(commandId))
+  )
 }
 
 const gotLock = app.requestSingleInstanceLock()

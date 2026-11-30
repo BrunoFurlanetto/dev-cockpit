@@ -22,6 +22,14 @@ interface StateSchema {
   layouts: Record<string, PanelLayout>
   /** 'YYYY-MM-DD' → projeto → segundos */
   time: Record<string, Record<string, number>>
+  /** Comandos personalizados por projeto. */
+  customCommands: Record<string, CustomCommand[]>
+}
+
+export interface CustomCommand {
+  id: string
+  label: string
+  command: string
 }
 
 // Criado sob demanda (userData pode ser ajustado antes do primeiro uso).
@@ -29,7 +37,7 @@ let instance: Store<StateSchema> | null = null
 function store(): Store<StateSchema> {
   instance ??= new Store<StateSchema>({
     name: 'state',
-    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {} }
+    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {} }
   })
   return instance
 }
@@ -136,4 +144,15 @@ export function getTimeBuckets(): Record<string, Record<string, number>> {
 
 export function saveTimeBuckets(time: Record<string, Record<string, number>>): void {
   store().set('time', time)
+}
+
+// ---------- Comandos personalizados ----------
+
+export function getCustomCommands(projectId: string): CustomCommand[] {
+  return store().get('customCommands')[projectId] ?? []
+}
+
+export function setCustomCommands(projectId: string, list: CustomCommand[]): void {
+  if (!isId(projectId)) return
+  store().set('customCommands', { ...store().get('customCommands'), [projectId]: list })
 }

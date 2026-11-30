@@ -13,6 +13,7 @@ interface Props {
   /** Cronômetro do projeto ativo (tempo de hoje). */
   timer: { name: string; seconds: number } | null
   engine: DockerEngineStatus | null
+  onPalette?: () => void
 }
 
 function useClock(): string {
@@ -25,7 +26,7 @@ function useClock(): string {
   return now
 }
 
-export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine }: Props): React.JSX.Element {
+export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine, onPalette }: Props): React.JSX.Element {
   const clock = useClock()
   const [maximized, setMaximized] = useState(false)
 
@@ -81,6 +82,11 @@ export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, 
             <span className="engine-dot" style={{ background: engine.up ? 'var(--ok)' : 'var(--faint)' }} />
             ENGINE
           </span>
+        )}
+        {onPalette && (
+          <button className="palette-btn" onClick={onPalette} title="Paleta de comandos">
+            comandos <span>Ctrl K</span>
+          </button>
         )}
         {timer && (
           <span className="timer" title="Tempo neste projeto hoje (pausa após 5 min sem input ou com a janela fora de foco)">

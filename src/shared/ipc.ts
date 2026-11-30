@@ -24,8 +24,28 @@ export interface ProjectInfo {
 
 export type SessionKind = 'claude' | 'shell' | 'command'
 
-/** Comandos pré-definidos que o main sabe executar (o renderer nunca envia comando livre). */
-export type CommandId = 'compose-up' | 'compose-down'
+/**
+ * Id de um comando do projeto (ex.: 'manage:runserver', 'npm:dev', 'make:build',
+ * 'compose:up', 'custom:<uuid>'). O main resolve o comando real a partir do id;
+ * o renderer nunca envia comando livre para execução.
+ */
+export type CommandId = string
+
+export type CommandSource = 'manage' | 'npm' | 'make' | 'compose' | 'custom'
+
+export interface ProjectCommand {
+  id: CommandId
+  label: string
+  source: CommandSource
+  /** Comando que será executado (só para exibição). */
+  command: string
+}
+
+export interface ProjectCommands {
+  commands: ProjectCommand[]
+  /** Arquivos que originaram comandos, ex.: ['manage.py', 'package.json']. */
+  detected: string[]
+}
 
 export interface PtyCreateOptions {
   /** O main resolve o cwd a partir do id; o renderer nunca passa caminhos. */
@@ -183,7 +203,11 @@ export const IPC = {
   dockerLogsSubscribe: 'docker:logs-subscribe',
   dockerLogsUnsubscribe: 'docker:logs-unsubscribe',
   dockerLogs: 'docker:logs',
-  dockerStartDesktop: 'docker:start-desktop'
+  dockerStartDesktop: 'docker:start-desktop',
+  commandsList: 'commands:list',
+  commandsAddCustom: 'commands:add-custom',
+  commandsRemoveCustom: 'commands:remove-custom',
+  ptyUrl: 'pty:url'
 } as const
 
 export interface CockpitApi {
@@ -204,6 +228,8 @@ export interface CockpitApi {
     kill(id: string): void
     onData(cb: (id: string, data: string) => void): () => void
     onExit(cb: (e: PtyExit) => void): () => void
+    /** URL local detectada na saída de uma aba de comando (servidor de desenvolvimento). */
+    onUrl(cb: (id: string, url: string) => void): () => void
   }
   window: {
     minimize(): void
@@ -238,5 +264,10 @@ export interface CockpitApi {
     unsubscribeLogs(projectId: string): void
     onLogs(cb: (projectId: string, lines: DockerLogLine[]) => void): () => void
     startDesktop(): Promise<boolean>
+  }
+  commands: {
+    list(projectId: string): Promise<ProjectCommands>
+    addCustom(projectId: string, label: string, command: string): Promise<ProjectCommands>
+    removeCustom(projectId: string, id: CommandId): Promise<ProjectCommands>
   }
 }

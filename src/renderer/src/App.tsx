@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { AppConfig, ProjectInfo } from '@shared/ipc'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AppConfig, PanelLayout, ProjectInfo, SavedSession, SavedTerminal, TimeSummary } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
 import { Setup } from './components/Setup'
 import { Home } from './components/Home'
 import { ProjectView } from './components/ProjectView'
+import { Toast } from './components/Toast'
 
 type Screen = 'loading' | 'setup' | 'main'
+
+interface RestoreInfo {
+  terminals?: SavedTerminal[]
+  current?: number
+}
+
+const ACTIVITY_THROTTLE_MS = 10_000
 
 export function App(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>('loading')
@@ -14,22 +22,133 @@ export function App(): React.JSX.Element {
   const [projects, setProjects] = useState<ProjectInfo[] | null>(null)
   const [openTabs, setOpenTabs] = useState<ProjectInfo[]>([])
   const [active, setActive] = useState<string>('home')
+  const [pinned, setPinned] = useState<string[]>([])
+  const [lastOpened, setLastOpened] = useState<Record<string, number>>({})
+  const [layouts, setLayouts] = useState<Record<string, PanelLayout>>({})
+  const [savedLayouts, setSavedLayouts] = useState<Set<string>>(new Set())
+  const [time, setTime] = useState<TimeSummary>({ today: {}, week: {} })
+  const [toast, setToast] = useState<string | null>(null)
+
+  // Sessão salva lida na inicialização; aplicada quando a lista de projetos chegar.
+  const savedSession = useRef<SavedSession | null>(null)
+  const restored = useRef(false)
+  // Sessões restauradas por projeto (consumidas na montagem do ProjectView).
+  const restoreInfo = useRef<Record<string, RestoreInfo>>({})
+  // Estado atual dos terminais por projeto, reportado pelos ProjectViews.
+  const terminals = useRef<Record<string, { list: SavedTerminal[]; current: number }>>({})
 
   const loadProjects = useCallback(async () => {
     setProjects(await window.cockpit.projects.list())
   }, [])
 
   useEffect(() => {
-    void window.cockpit.config.get().then((cfg) => {
-      setConfig(cfg)
-      setScreen(cfg ? 'main' : 'setup')
-      if (cfg) void loadProjects()
-    })
+    void Promise.all([window.cockpit.config.get(), window.cockpit.state.initial(), window.cockpit.time.get()]).then(
+      ([cfg, initial, t]) => {
+        savedSession.current = initial.session
+        setPinned(initial.pinned)
+        setLastOpened(initial.lastOpened)
+        setLayouts(initial.layouts)
+        setSavedLayouts(new Set(Object.keys(initial.layouts)))
+        setTime(t)
+        setConfig(cfg)
+        setScreen(cfg ? 'main' : 'setup')
+        if (cfg) void loadProjects()
+        else restored.current = true // primeira execução: nada a restaurar
+      }
+    )
+    return window.cockpit.time.onChanged(setTime)
   }, [loadProjects])
+
+  // Restaura abas e terminais quando os projetos chegarem.
+  useEffect(() => {
+    if (restored.current || !projects) return
+    restored.current = true
+    const s = savedSession.current
+    if (!s || s.openTabs.length === 0) return
+    const tabs = s.openTabs.map((id) => projects.find((p) => p.id === id)).filter((p): p is ProjectInfo => !!p)
+    if (tabs.length === 0) return
+    let termCount = 0
+    for (const p of tabs) {
+      const list = s.terminals[p.id] ?? []
+      restoreInfo.current[p.id] = { terminals: list, current: s.currentTerminal[p.id] ?? 0 }
+      termCount += list.length
+    }
+    setOpenTabs(tabs)
+    setActive(tabs.some((t) => t.id === s.active) ? s.active : 'home')
+    const abas = tabs.length === 1 ? '1 aba' : `${tabs.length} abas`
+    const terms = termCount === 1 ? '1 terminal' : `${termCount} terminais`
+    setToast(`Sessão restaurada · ${abas}, ${terms}`)
+  }, [projects])
 
   useEffect(() => {
     if (config) document.documentElement.style.setProperty('--accent', config.accent)
   }, [config])
+
+  // ---------- Persistência da sessão ----------
+
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scheduleSave = useCallback(() => {
+    if (!restored.current) return
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => {
+      const ids = openTabsRef.current.map((t) => t.id)
+      const session: SavedSession = {
+        openTabs: ids,
+        active: activeRef.current,
+        terminals: Object.fromEntries(ids.map((id) => [id, terminals.current[id]?.list ?? []])),
+        currentTerminal: Object.fromEntries(ids.map((id) => [id, terminals.current[id]?.current ?? 0]))
+      }
+      window.cockpit.state.saveSession(session)
+    }, 300)
+  }, [])
+
+  const openTabsRef = useRef(openTabs)
+  const activeRef = useRef(active)
+  openTabsRef.current = openTabs
+  activeRef.current = active
+
+  useEffect(() => {
+    scheduleSave()
+  }, [openTabs, active, scheduleSave])
+
+  const onSessionsChange = useCallback(
+    (projectId: string, list: SavedTerminal[], current: number) => {
+      terminals.current[projectId] = { list, current }
+      scheduleSave()
+    },
+    [scheduleSave]
+  )
+
+  // ---------- Tempo ----------
+
+  const showSetup = screen === 'setup' || settingsOpen
+  const timedProject = !showSetup && active !== 'home' ? active : null
+
+  useEffect(() => {
+    window.cockpit.time.setActive(timedProject)
+  }, [timedProject])
+
+  useEffect(() => {
+    let last = 0
+    const ping = (): void => {
+      const now = Date.now()
+      if (now - last < ACTIVITY_THROTTLE_MS) return
+      last = now
+      window.cockpit.time.activity()
+    }
+    const events = ['keydown', 'mousedown', 'mousemove', 'wheel'] as const
+    for (const ev of events) window.addEventListener(ev, ping, { capture: true, passive: true })
+    return () => {
+      for (const ev of events) window.removeEventListener(ev, ping, { capture: true })
+    }
+  }, [])
+
+  // Atualiza o resumo ao voltar para a home.
+  useEffect(() => {
+    if (active === 'home' && screen === 'main') void window.cockpit.time.get().then(setTime)
+  }, [active, screen])
+
+  // ---------- Ações ----------
 
   const onConfigSaved = (cfg: AppConfig): void => {
     const dirChanged = cfg.projectsDir !== config?.projectsDir
@@ -37,6 +156,10 @@ export function App(): React.JSX.Element {
     setSettingsOpen(false)
     setScreen('main')
     if (dirChanged) {
+      // Projetos abertos pertencem à pasta antiga.
+      setOpenTabs([])
+      setActive('home')
+      terminals.current = {}
       setProjects(null)
       void loadProjects()
     }
@@ -45,6 +168,7 @@ export function App(): React.JSX.Element {
   const openProject = (p: ProjectInfo): void => {
     setOpenTabs((tabs) => (tabs.some((t) => t.id === p.id) ? tabs : [...tabs, p]))
     setActive(p.id)
+    void window.cockpit.state.touch(p.id).then(setLastOpened)
   }
 
   const closeProject = (id: string): void => {
@@ -53,8 +177,25 @@ export function App(): React.JSX.Element {
     if (!window.confirm(`Fechar ${p.name}? As sessões de terminal deste projeto serão encerradas.`)) return
     const idx = openTabs.findIndex((t) => t.id === id)
     const next = openTabs.filter((t) => t.id !== id)
+    delete terminals.current[id]
+    delete restoreInfo.current[id]
     setOpenTabs(next)
     if (active === id) setActive(next[Math.max(0, idx - 1)]?.id ?? 'home')
+  }
+
+  const startFresh = (): void => {
+    setToast(null)
+    terminals.current = {}
+    restoreInfo.current = {}
+    setOpenTabs([])
+    setActive('home')
+    window.cockpit.state.clearSession()
+  }
+
+  const dismissToast = useCallback(() => setToast(null), [])
+
+  const togglePin = (p: ProjectInfo): void => {
+    void window.cockpit.state.setPinned(p.id, !pinned.includes(p.id)).then(setPinned)
   }
 
   // Ctrl+Tab / Ctrl+Shift+Tab alternam entre as abas.
@@ -73,7 +214,7 @@ export function App(): React.JSX.Element {
   }, [openTabs, active])
 
   const activeProject = openTabs.find((t) => t.id === active)
-  const showSetup = screen === 'setup' || settingsOpen
+  const timer = activeProject && !showSetup ? { name: activeProject.name, seconds: time.today[activeProject.id] ?? 0 } : null
 
   return (
     <div className="app">
@@ -81,6 +222,7 @@ export function App(): React.JSX.Element {
         openProjects={openTabs}
         active={settingsOpen ? '' : active}
         showTabs={screen === 'main'}
+        timer={timer}
         onSelect={(id) => {
           setSettingsOpen(false)
           setActive(id)
@@ -107,8 +249,12 @@ export function App(): React.JSX.Element {
                 projectsDir={config.projectsDir}
                 projects={projects}
                 openIds={openTabs.map((t) => t.id)}
+                pinned={pinned}
+                lastOpened={lastOpened}
+                week={time.week}
                 active={!showSetup && active === 'home'}
                 onOpen={openProject}
+                onTogglePin={togglePin}
                 onSettings={() => setSettingsOpen(true)}
                 onRefresh={() => void loadProjects()}
               />
@@ -116,10 +262,23 @@ export function App(): React.JSX.Element {
             {/* Projetos abertos ficam montados (escondidos) para manter as sessões vivas. */}
             {openTabs.map((p) => (
               <div key={p.id} className="view" hidden={showSetup || active !== p.id}>
-                <ProjectView project={p} active={!showSetup && active === p.id} accent={config.accent} />
+                <ProjectView
+                  project={p}
+                  active={!showSetup && active === p.id}
+                  accent={config.accent}
+                  initialTerminals={restoreInfo.current[p.id]?.terminals}
+                  initialCurrent={restoreInfo.current[p.id]?.current}
+                  initialLayout={layouts[p.id]}
+                  onSessionsChange={(list, current) => onSessionsChange(p.id, list, current)}
+                  onLayoutSaved={() => setSavedLayouts((s) => (s.has(p.id) ? s : new Set(s).add(p.id)))}
+                />
               </div>
             ))}
           </>
+        )}
+
+        {toast && (
+          <Toast message={toast} onDismiss={dismissToast} action={{ label: 'começar do zero', onClick: startFresh }} />
         )}
       </div>
 
@@ -131,7 +290,7 @@ export function App(): React.JSX.Element {
             <span className="strong">⎇ {activeProject.branch ?? 'sem git'}</span>
             <span>{activeProject.path}</span>
             <span className="spacer" />
-            <span>{activeProject.tags.join(' · ')}</span>
+            <span>{savedLayouts.has(activeProject.id) ? `layout salvo: ${activeProject.name}` : 'layout padrão'}</span>
           </>
         ) : (
           <>

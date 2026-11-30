@@ -9,6 +9,7 @@ import { attachSession, ensureTerminalBus } from '../terminalBus'
 interface Props {
   projectId: string
   kind: SessionKind
+  continueConversation?: boolean
   visible: boolean
   accent: string
   onCreated: (info: PtyCreated) => void
@@ -42,7 +43,7 @@ function themeFor(accent: string): ITheme {
   }
 }
 
-export function TerminalPane({ projectId, kind, visible, accent, onCreated, onExit, onError }: Props): React.JSX.Element {
+export function TerminalPane({ projectId, kind, continueConversation, visible, accent, onCreated, onExit, onError }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -105,7 +106,7 @@ export function TerminalPane({ projectId, kind, visible, accent, onCreated, onEx
     let detach: (() => void) | null = null
 
     window.cockpit.pty
-      .create({ projectId, kind, cols: term.cols, rows: term.rows })
+      .create({ projectId, kind, cols: term.cols, rows: term.rows, continueConversation })
       .then((info) => {
         if (disposed) {
           window.cockpit.pty.kill(info.id)

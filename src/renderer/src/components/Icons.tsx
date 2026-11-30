@@ -100,3 +100,30 @@ export const WinCloseIcon = (): React.JSX.Element => (
     <path d="M0 0l10 10M10 0L0 10" />
   </svg>
 )
+
+export const PinIcon = ({ filled, size = 14 }: { filled?: boolean; size?: number }): React.JSX.Element => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9 3h6l-1 6 4 3v2H6v-2l4-3z" fill={filled ? 'currentColor' : 'none'} />
+    <path d="M12 14v7" />
+  </svg>
+)
+
+export const ClockIcon = ({ size = 12 }: P): React.JSX.Element => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="13" r="8" />
+    <path d="M12 9v4l2 2M9 2h6" />
+  </svg>
+)
+
+export const ChevronIcon = ({ up, size = 12 }: { up?: boolean; size?: number }): React.JSX.Element => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+  </svg>
+)
+
+export const SidePanelIcon = ({ size = 14 }: P): React.JSX.Element => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M15 4v16" />
+  </svg>
+)

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type CockpitApi, type PtyExit } from '@shared/ipc'
+import { IPC, type CockpitApi, type PtyExit, type TimeSummary } from '@shared/ipc'
 
 function subscribe<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, ...args: unknown[]): void => cb(...(args as T))
@@ -36,6 +36,20 @@ const api: CockpitApi = {
   },
   shell: {
     openExternal: (url) => ipcRenderer.send(IPC.shellOpenExternal, url)
+  },
+  state: {
+    initial: () => ipcRenderer.invoke(IPC.stateInitial),
+    saveSession: (session) => ipcRenderer.send(IPC.sessionSave, session),
+    clearSession: () => ipcRenderer.send(IPC.sessionClear),
+    setPinned: (id, pinned) => ipcRenderer.invoke(IPC.projectsSetPinned, id, pinned),
+    touch: (id) => ipcRenderer.invoke(IPC.projectsTouch, id),
+    setLayout: (id, layout) => ipcRenderer.send(IPC.layoutSet, id, layout)
+  },
+  time: {
+    setActive: (id) => ipcRenderer.send(IPC.timeSetActive, id),
+    activity: () => ipcRenderer.send(IPC.timeActivity),
+    get: () => ipcRenderer.invoke(IPC.timeGet),
+    onChanged: (cb) => subscribe<[TimeSummary]>(IPC.timeChanged, cb)
   }
 }
 

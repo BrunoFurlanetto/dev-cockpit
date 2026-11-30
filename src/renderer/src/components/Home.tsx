@@ -156,19 +156,6 @@ export function Home(props: Props): React.JSX.Element {
   const [filter, setFilter] = useState<Filter>({ type: 'all' })
   const searchRef = useRef<HTMLInputElement>(null)
 
-  // Ctrl K foca a busca enquanto a home estiver visível (a paleta global vem na Etapa 4).
-  useEffect(() => {
-    if (!active) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        searchRef.current?.focus()
-        searchRef.current?.select()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [active])
 
   const tags = useMemo(() => {
     const count = new Map<string, number>()
@@ -246,7 +233,6 @@ export function Home(props: Props): React.JSX.Element {
               aria-label="Buscar projeto"
               spellCheck={false}
             />
-            <span className="kbd">Ctrl K</span>
           </label>
           <button className="btn" onClick={onRefresh} title="Ler a pasta de projetos de novo">
             atualizar

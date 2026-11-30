@@ -4,6 +4,7 @@ import {
   type CommandId,
   type DockerSummary,
   type PanelLayout,
+  type ProjectCommand,
   type ProjectInfo,
   type SavedTerminal,
   type SessionKind
@@ -11,6 +12,9 @@ import {
 import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
+import { CommandStrip, type CommandState } from './CommandStrip'
+import { Toast } from './Toast'
+import type { ProjectRequest } from '../requests'
 
 interface Session {
   key: number
@@ -22,6 +26,9 @@ interface Session {
   pending: boolean
   continueConversation: boolean
   commandId?: CommandId
+  ptyId?: string
+  /** URL local detectada na saída (abas de comando). */
+  url?: string
 }
 
 interface Props {
@@ -35,6 +42,10 @@ interface Props {
   docker: DockerSummary | null
   onSessionsChange: (terminals: SavedTerminal[], current: number) => void
   onLayoutSaved: () => void
+  /** Pedido vindo da paleta de comandos. */
+  request?: ProjectRequest
+  /** Informa ao App os comandos do projeto e quais estão rodando (para a paleta). */
+  onCommandsChange: (commands: ProjectCommand[], running: CommandId[]) => void
 }
 
 const MIN_TERMINAL = 420
@@ -47,7 +58,8 @@ function claudeTitle(name: string): string {
 }
 
 export function ProjectView(props: Props): React.JSX.Element {
-  const { project, active, accent, initialTerminals, initialCurrent, initialLayout, docker, onSessionsChange, onLayoutSaved } = props
+  const { project, active, accent, initialTerminals, initialCurrent, initialLayout, docker, onSessionsChange, onLayoutSaved, request, onCommandsChange } =
+    props
   const nextKey = useRef(1)
 
   const [sessions, setSessions] = useState<Session[]>(() =>
@@ -77,19 +89,88 @@ export function ProjectView(props: Props): React.JSX.Element {
     [project.name, project.path]
   )
 
-  /** Comandos pré-definidos (compose up/down) rodam numa aba de terminal própria. */
-  const addCommand = useCallback(
-    (commandId: CommandId) => {
-      const key = nextKey.current++
-      const title = commandId.replace('-', ' ')
-      setSessions((s) => [
-        ...s,
-        { key, kind: 'command', title, cwd: project.path, exited: false, pending: false, continueConversation: false, commandId }
-      ])
-      setCurrent(key)
+  // ---------- Comandos do projeto ----------
+
+  const [commands, setCommands] = useState<ProjectCommand[]>([])
+  const [detected, setDetected] = useState<string[]>([])
+
+  useEffect(() => {
+    void window.cockpit.commands.list(project.id).then((r) => {
+      setCommands(r.commands)
+      setDetected(r.detected)
+    })
+  }, [project.id])
+
+  /**
+   * Cada comando roda numa aba própria. Rodando: foca a aba. Já terminou:
+   * substitui a aba antiga por uma nova execução.
+   */
+  const runCommand = useCallback(
+    (commandId: CommandId, label?: string) => {
+      setSessions((list) => {
+        const existing = [...list].reverse().find((x) => x.commandId === commandId)
+        if (existing && !existing.exited) {
+          setCurrent(existing.key)
+          return list
+        }
+        const key = nextKey.current++
+        const title = label ?? commandId.split(':').slice(1).join(':')
+        const fresh: Session = {
+          key,
+          kind: 'command',
+          title,
+          cwd: project.path,
+          exited: false,
+          pending: false,
+          continueConversation: false,
+          commandId
+        }
+        setCurrent(key)
+        if (existing) return list.map((x) => (x.key === existing.key ? fresh : x))
+        return [...list, fresh]
+      })
     },
     [project.path]
   )
+
+  const stopCommand = (commandId: CommandId): void => {
+    const s = [...sessions].reverse().find((x) => x.commandId === commandId && !x.exited)
+    if (s?.ptyId) window.cockpit.pty.kill(s.ptyId)
+  }
+
+  const commandStates: Record<CommandId, CommandState> = {}
+  for (const s of sessions) {
+    if (!s.commandId) continue
+    const port = s.url?.match(/:(\d+)\//)?.[1] ?? null
+    commandStates[s.commandId] = { running: !s.exited, port }
+  }
+
+  // Informa o App (paleta) sobre comandos e estados.
+  const commandsCb = useRef(onCommandsChange)
+  commandsCb.current = onCommandsChange
+  const runningKey = Object.entries(commandStates)
+    .filter(([, st]) => st.running)
+    .map(([id]) => id)
+    .join('|')
+  useEffect(() => {
+    commandsCb.current(commands, runningKey ? runningKey.split('|') : [])
+  }, [commands, runningKey])
+
+  // URL local detectada numa aba de comando → aviso para abrir.
+  const [urlToast, setUrlToast] = useState<{ url: string; label: string } | null>(null)
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
+  useEffect(
+    () =>
+      window.cockpit.pty.onUrl((ptyId, url) => {
+        const s = sessionsRef.current.find((x) => x.ptyId === ptyId)
+        if (!s) return
+        setSessions((list) => list.map((x) => (x.key === s.key ? { ...x, url } : x)))
+        setUrlToast({ url, label: s.title })
+      }),
+    []
+  )
+  const dismissUrlToast = useCallback(() => setUrlToast(null), [])
 
   // Projeto aberto agora (não restaurado): já inicia uma sessão do Claude.
   const started = useRef(false)
@@ -220,6 +301,19 @@ export function ProjectView(props: Props): React.JSX.Element {
 
   const currentSession = sessions.find((s) => s.key === current)
 
+  // Pedidos da paleta de comandos.
+  const lastNonce = useRef(0)
+  useEffect(() => {
+    if (!request || request.nonce === lastNonce.current) return
+    lastNonce.current = request.nonce
+    if (request.type === 'command') {
+      const c = commands.find((x) => x.id === request.commandId)
+      runCommand(request.commandId, c?.label)
+    } else if (request.type === 'claude') addSession('claude')
+    else if (request.type === 'shell') addSession('shell')
+    else if (request.type === 'togglePanels') setLayout({ rightHidden: !layout.rightHidden })
+  }, [request, commands, runCommand, addSession, setLayout, layout.rightHidden])
+
   return (
     <>
       <aside className="sidebar">
@@ -298,6 +392,26 @@ export function ProjectView(props: Props): React.JSX.Element {
             </button>
           </div>
 
+          <CommandStrip
+            commands={commands}
+            detected={detected}
+            states={commandStates}
+            onRun={(c) => runCommand(c.id, c.label)}
+            onStop={(c) => stopCommand(c.id)}
+            onAdd={async (label, command) => {
+              const r = await window.cockpit.commands.addCustom(project.id, label, command)
+              setCommands(r.commands)
+              setDetected(r.detected)
+            }}
+            onRemove={(c) => {
+              if (!window.confirm(`Remover o comando "${c.label}"?`)) return
+              void window.cockpit.commands.removeCustom(project.id, c.id).then((r) => {
+                setCommands(r.commands)
+                setDetected(r.detected)
+              })
+            }}
+          />
+
           <div className="terminal-stack">
             {sessions.map((s) =>
               s.pending ? (
@@ -330,7 +444,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                   commandId={s.commandId}
                   accent={accent}
                   visible={active && s.key === current}
-                  onCreated={(info) => update(s.key, { title: info.title, cwd: info.cwd })}
+                  onCreated={(info) => update(s.key, { title: info.title, cwd: info.cwd, ptyId: info.id })}
                   onExit={() => update(s.key, { exited: true })}
                   onError={() => update(s.key, { exited: true })}
                 />
@@ -404,11 +518,25 @@ export function ProjectView(props: Props): React.JSX.Element {
                 collapsed={layout.dockerCollapsed}
                 style={dockerStyle}
                 onToggleCollapse={() => setLayout({ dockerCollapsed: !layout.dockerCollapsed })}
-                onCommand={addCommand}
+                onCommand={(id) => runCommand(id, id === 'compose:up' ? 'compose up' : 'compose down')}
               />
               {layout.vaultCollapsed && layout.dockerCollapsed && <div style={{ flex: 1 }} />}
             </div>
           </>
+        )}
+        {urlToast && (
+          <Toast
+            message={`${urlToast.label} ouvindo em ${urlToast.url}`}
+            action={{
+              label: 'abrir',
+              onClick: () => {
+                window.cockpit.shell.openExternal(urlToast.url)
+                setUrlToast(null)
+              }
+            }}
+            onDismiss={dismissUrlToast}
+            timeoutMs={15_000}
+          />
         )}
       </div>
     </>

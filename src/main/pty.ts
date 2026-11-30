@@ -47,9 +47,15 @@ export interface SpawnOptions {
 
 export function spawnSession(opts: SpawnOptions): string {
   const shell = resolveShell()
-  // Claude e comandos rodam dentro do shell com -NoExit: ao terminar (ou se o
-  // comando falhar), o terminal continua utilizável na mesma pasta.
-  const args = opts.kind !== 'shell' && opts.command ? ['-NoLogo', '-NoExit', '-Command', opts.command] : ['-NoLogo']
+  // Claude roda com -NoExit: ao sair (ou se falhar), o terminal continua
+  // utilizável na mesma pasta. Comandos rodam sem -NoExit, para o fim do
+  // processo marcar a aba como parada.
+  const args =
+    opts.kind === 'claude' && opts.command
+      ? ['-NoLogo', '-NoExit', '-Command', opts.command]
+      : opts.kind === 'command' && opts.command
+        ? ['-NoLogo', '-Command', opts.command]
+        : ['-NoLogo']
 
   const env = { ...process.env } as Record<string, string>
   env.COLORTERM = 'truecolor'
@@ -66,8 +72,13 @@ export function spawnSession(opts: SpawnOptions): string {
   const id = randomUUID()
   sessions.set(id, { pty, owner: opts.owner })
 
+  const detectUrl = opts.kind === 'command' ? urlDetector((url) => {
+    if (!opts.owner.isDestroyed()) opts.owner.send(IPC.ptyUrl, id, url)
+  }) : null
+
   pty.onData((data) => {
     if (!opts.owner.isDestroyed()) opts.owner.send(IPC.ptyData, id, data)
+    detectUrl?.(data)
   })
   pty.onExit(({ exitCode }) => {
     sessions.delete(id)
@@ -75,6 +86,26 @@ export function spawnSession(opts: SpawnOptions): string {
   })
 
   return id
+}
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g
+const LOCAL_URL = /\b(https?):\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::(\d{2,5}))?(\/[^\s'"<>]*)?/i
+
+/** Procura a primeira URL local na saída (servidor de desenvolvimento ouvindo). */
+function urlDetector(onUrl: (url: string) => void): (data: string) => void {
+  let tail = ''
+  const seen = new Set<string>()
+  return (data) => {
+    const text = (tail + data).replace(ANSI, '')
+    tail = text.slice(-300)
+    const m = text.match(LOCAL_URL)
+    if (!m || !m[3]) return
+    const url = `${m[1].toLowerCase()}://localhost:${m[3]}/`
+    if (seen.has(url)) return
+    seen.add(url)
+    onUrl(url)
+  }
 }
 
 export function writeSession(id: string, data: string): void {

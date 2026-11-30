@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type CockpitApi, type PtyExit, type TimeSummary } from '@shared/ipc'
+import { IPC, type CockpitApi, type DockerLogLine, type DockerSummary, type PtyExit, type TimeSummary } from '@shared/ipc'
 
 function subscribe<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, ...args: unknown[]): void => cb(...(args as T))
@@ -50,6 +50,17 @@ const api: CockpitApi = {
     activity: () => ipcRenderer.send(IPC.timeActivity),
     get: () => ipcRenderer.invoke(IPC.timeGet),
     onChanged: (cb) => subscribe<[TimeSummary]>(IPC.timeChanged, cb)
+  },
+  docker: {
+    summary: () => ipcRenderer.invoke(IPC.dockerSummary),
+    onChanged: (cb) => subscribe<[DockerSummary]>(IPC.dockerChanged, cb),
+    containers: (id) => ipcRenderer.invoke(IPC.dockerContainers, id),
+    stats: (id) => ipcRenderer.invoke(IPC.dockerStats, id),
+    action: (id, containerId, action) => ipcRenderer.invoke(IPC.dockerAction, id, containerId, action),
+    subscribeLogs: (id) => ipcRenderer.send(IPC.dockerLogsSubscribe, id),
+    unsubscribeLogs: (id) => ipcRenderer.send(IPC.dockerLogsUnsubscribe, id),
+    onLogs: (cb) => subscribe<[string, DockerLogLine[]]>(IPC.dockerLogs, cb),
+    startDesktop: () => ipcRenderer.invoke(IPC.dockerStartDesktop)
   }
 }
 

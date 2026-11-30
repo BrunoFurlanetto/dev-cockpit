@@ -3,8 +3,7 @@ import {
   DEFAULT_LAYOUT,
   type InitialState,
   type PanelLayout,
-  type SavedSession,
-  type SessionKind
+  type SavedSession
 } from '@shared/ipc'
 
 export interface WindowState {
@@ -58,7 +57,7 @@ export function sanitizeSession(input: unknown): SavedSession | null {
       terminals[id] = list
         .filter((t) => t && (t.kind === 'claude' || t.kind === 'shell'))
         .slice(0, 20)
-        .map((t) => ({ kind: t.kind as SessionKind }))
+        .map((t) => ({ kind: t.kind as 'claude' | 'shell' }))
     }
     const cur = raw.currentTerminal?.[id]
     if (typeof cur === 'number') currentTerminal[id] = clamp(cur, 0, 19, 0)

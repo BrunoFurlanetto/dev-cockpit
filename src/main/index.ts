@@ -1,8 +1,26 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
-import { IPC, type AppConfig, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
+import { IPC, type AppConfig, type CommandId, type ContainerAction, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
 import { getConfig, isConfigured, setConfig } from './config'
 import { listProjects, resolveProjectPath } from './projects'
+import {
+  containerAction,
+  getSummary,
+  listProjectContainers,
+  projectStats,
+  setKnownProjects,
+  startDocker,
+  startDockerDesktop,
+  stopDocker,
+  subscribeLogs,
+  unsubscribeLogs
+} from './docker'
+
+/** Comandos pré-definidos: o renderer só escolhe o id. */
+const COMMANDS: Record<CommandId, { command: string; title: string }> = {
+  'compose-up': { command: 'docker compose up -d', title: 'compose up' },
+  'compose-down': { command: 'docker compose down', title: 'compose down' }
+}
 import { killAll, killSession, resizeSession, shellName, spawnSession, writeSession } from './pty'
 import {
   clearSession,
@@ -135,22 +153,31 @@ function registerIpc(): void {
     return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
   })
 
-  ipcMain.handle(IPC.projectsList, () => listProjects(getConfig().projectsDir))
+  ipcMain.handle(IPC.projectsList, async () => {
+    const list = await listProjects(getConfig().projectsDir)
+    await setKnownProjects(list)
+    return list
+  })
 
   ipcMain.handle(IPC.ptyCreate, (e, opts: PtyCreateOptions): PtyCreated => {
     const cfg = getConfig()
     const cwd = resolveProjectPath(cfg.projectsDir, String(opts?.projectId ?? ''))
     if (!cwd) throw new Error('Projeto inválido')
-    const kind = opts.kind === 'claude' ? 'claude' : 'shell'
-    const id = spawnSession({
-      kind,
-      cwd,
-      cols: Number(opts.cols),
-      rows: Number(opts.rows),
-      claudeCommand: cfg.claudeCommand + (kind === 'claude' && opts.continueConversation ? ' --continue' : ''),
-      owner: e.sender
-    })
-    const title = kind === 'claude' ? `claude · ${opts.projectId}` : shellName()
+    const kind = opts.kind === 'claude' || opts.kind === 'command' ? opts.kind : 'shell'
+    let command: string | undefined
+    let title: string
+    if (kind === 'claude') {
+      command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '')
+      title = `claude · ${opts.projectId}`
+    } else if (kind === 'command') {
+      const def = opts.commandId ? COMMANDS[opts.commandId] : undefined
+      if (!def) throw new Error('Comando inválido')
+      command = def.command
+      title = def.title
+    } else {
+      title = shellName()
+    }
+    const id = spawnSession({ kind, cwd, cols: Number(opts.cols), rows: Number(opts.rows), command, owner: e.sender })
     return { id, title, cwd }
   })
 
@@ -192,6 +219,19 @@ function registerIpc(): void {
   ipcMain.on(IPC.timeSetActive, (_e, id: unknown) => setActiveProject(typeof id === 'string' ? id : null))
   ipcMain.on(IPC.timeActivity, () => registerInput())
   ipcMain.handle(IPC.timeGet, () => summary())
+
+  // Docker.
+  const pid = (v: unknown): string => (typeof v === 'string' ? v : '')
+  ipcMain.handle(IPC.dockerSummary, () => getSummary())
+  ipcMain.handle(IPC.dockerContainers, (_e, id: unknown) => listProjectContainers(pid(id)))
+  ipcMain.handle(IPC.dockerStats, (_e, id: unknown) => projectStats(pid(id)))
+  ipcMain.handle(IPC.dockerAction, (_e, id: unknown, containerId: unknown, action: unknown) => {
+    if (action !== 'start' && action !== 'stop' && action !== 'restart') throw new Error('Ação inválida')
+    return containerAction(pid(id), pid(containerId), action as ContainerAction)
+  })
+  ipcMain.on(IPC.dockerLogsSubscribe, (e, id: unknown) => pid(id) && subscribeLogs(pid(id), e.sender))
+  ipcMain.on(IPC.dockerLogsUnsubscribe, (e, id: unknown) => pid(id) && unsubscribeLogs(pid(id), e.sender))
+  ipcMain.handle(IPC.dockerStartDesktop, () => startDockerDesktop())
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -211,6 +251,9 @@ if (!gotLock) {
     startTimeTracking((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.timeChanged, s)
     })
+    startDocker((s) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.dockerChanged, s)
+    })
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -219,6 +262,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     stopTimeTracking()
+    stopDocker()
     killAll()
   })
   app.on('window-all-closed', () => {

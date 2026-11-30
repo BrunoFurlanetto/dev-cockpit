@@ -84,7 +84,27 @@ async function readGitBranch(projectPath: string): Promise<string | null> {
   return /^[0-9a-f]{7,}$/i.test(head) ? head.slice(0, 7) : null
 }
 
-async function detect(projectPath: string): Promise<{ description: string; tags: string[] }> {
+export const COMPOSE_FILES = ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml']
+
+export async function findComposeFile(projectPath: string): Promise<string | null> {
+  for (const f of COMPOSE_FILES) if (await exists(join(projectPath, f))) return f
+  return null
+}
+
+/**
+ * Nome do projeto compose: `name:` no topo do arquivo ou, na falta dele, o nome
+ * da pasta normalizado como o Compose v2 faz (minúsculas, só [a-z0-9_-]).
+ */
+export async function composeProjectName(projectPath: string, folderName: string, composeFile: string | null): Promise<string> {
+  if (composeFile) {
+    const text = await readText(join(projectPath, composeFile), 32 * 1024)
+    const m = text?.match(/^name:\s*["']?([A-Za-z0-9_.-]+)["']?\s*(?:#.*)?$/m)
+    if (m) return m[1].toLowerCase()
+  }
+  return folderName.toLowerCase().replace(/[^a-z0-9_-]/g, '')
+}
+
+async function detect(projectPath: string): Promise<{ description: string; tags: string[]; composeFile: string | null }> {
   const tags: string[] = []
   const add = (t: string): void => {
     if (!tags.includes(t)) tags.push(t)
@@ -128,12 +148,8 @@ async function detect(projectPath: string): Promise<{ description: string; tags:
   if (await exists(join(projectPath, 'Cargo.toml'))) add('Rust')
   if (await exists(join(projectPath, 'go.mod'))) add('Go')
 
-  for (const f of ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml', 'Dockerfile']) {
-    if (await exists(join(projectPath, f))) {
-      add('Docker')
-      break
-    }
-  }
+  const composeFile = await findComposeFile(projectPath)
+  if (composeFile || (await exists(join(projectPath, 'Dockerfile')))) add('Docker')
   if (await exists(join(projectPath, 'fly.toml'))) add('Fly.io')
 
   if (!description) {
@@ -146,7 +162,7 @@ async function detect(projectPath: string): Promise<{ description: string; tags:
     }
   }
 
-  return { description, tags: tags.slice(0, MAX_TAGS) }
+  return { description, tags: tags.slice(0, MAX_TAGS), composeFile }
 }
 
 export async function listProjects(projectsDir: string): Promise<ProjectInfo[]> {
@@ -165,7 +181,7 @@ export async function listProjects(projectsDir: string): Promise<ProjectInfo[]> 
   const projects = await Promise.all(
     dirs.map(async (d): Promise<ProjectInfo> => {
       const path = join(projectsDir, d.name)
-      const [{ description, tags }, branch, stat] = await Promise.all([
+      const [{ description, tags, composeFile }, branch, stat] = await Promise.all([
         detect(path),
         readGitBranch(path),
         fs.stat(path).catch(() => null)
@@ -178,6 +194,7 @@ export async function listProjects(projectsDir: string): Promise<ProjectInfo[]> 
         description,
         tags,
         branch,
+        composeFile,
         modifiedAt: stat?.mtimeMs ?? 0
       }
     })

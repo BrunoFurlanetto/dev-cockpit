@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppConfig, PanelLayout, ProjectInfo, SavedSession, SavedTerminal, TimeSummary } from '@shared/ipc'
+import type { AppConfig, DockerSummary, PanelLayout, ProjectInfo, SavedSession, SavedTerminal, TimeSummary } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
 import { Setup } from './components/Setup'
 import { Home } from './components/Home'
@@ -15,6 +15,13 @@ interface RestoreInfo {
 
 const ACTIVITY_THROTTLE_MS = 10_000
 
+function EngineLabel({ docker }: { docker: DockerSummary | null }): React.JSX.Element | null {
+  if (!docker) return null
+  const e = docker.engine
+  if (!e.up) return <span>Docker Engine parado</span>
+  return <span>{`Docker Engine${e.version ? ` ${e.version}` : ''}${e.platform ? ` · ${e.platform}` : ''}`}</span>
+}
+
 export function App(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>('loading')
   const [config, setConfig] = useState<AppConfig | null>(null)
@@ -28,6 +35,12 @@ export function App(): React.JSX.Element {
   const [savedLayouts, setSavedLayouts] = useState<Set<string>>(new Set())
   const [time, setTime] = useState<TimeSummary>({ today: {}, week: {} })
   const [toast, setToast] = useState<string | null>(null)
+  const [docker, setDocker] = useState<DockerSummary | null>(null)
+
+  useEffect(() => {
+    void window.cockpit.docker.summary().then(setDocker)
+    return window.cockpit.docker.onChanged(setDocker)
+  }, [])
 
   // Sessão salva lida na inicialização; aplicada quando a lista de projetos chegar.
   const savedSession = useRef<SavedSession | null>(null)
@@ -223,6 +236,7 @@ export function App(): React.JSX.Element {
         active={settingsOpen ? '' : active}
         showTabs={screen === 'main'}
         timer={timer}
+        engine={screen === 'main' ? (docker?.engine ?? null) : null}
         onSelect={(id) => {
           setSettingsOpen(false)
           setActive(id)
@@ -252,6 +266,7 @@ export function App(): React.JSX.Element {
                 pinned={pinned}
                 lastOpened={lastOpened}
                 week={time.week}
+                docker={docker}
                 active={!showSetup && active === 'home'}
                 onOpen={openProject}
                 onTogglePin={togglePin}
@@ -269,6 +284,7 @@ export function App(): React.JSX.Element {
                   initialTerminals={restoreInfo.current[p.id]?.terminals}
                   initialCurrent={restoreInfo.current[p.id]?.current}
                   initialLayout={layouts[p.id]}
+                  docker={docker}
                   onSessionsChange={(list, current) => onSessionsChange(p.id, list, current)}
                   onLayoutSaved={() => setSavedLayouts((s) => (s.has(p.id) ? s : new Set(s).add(p.id)))}
                 />
@@ -290,6 +306,7 @@ export function App(): React.JSX.Element {
             <span className="strong">⎇ {activeProject.branch ?? 'sem git'}</span>
             <span>{activeProject.path}</span>
             <span className="spacer" />
+            <EngineLabel docker={docker} />
             <span>{savedLayouts.has(activeProject.id) ? `layout salvo: ${activeProject.name}` : 'layout padrão'}</span>
           </>
         ) : (
@@ -297,6 +314,7 @@ export function App(): React.JSX.Element {
             <span>clique num projeto para abrir em nova aba · terminal já na pasta do projeto</span>
             <span className="spacer" />
             <span>{projects ? `${projects.length} projetos` : ''}</span>
+            <EngineLabel docker={docker} />
           </>
         )}
       </footer>

@@ -1,44 +1,143 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ProjectInfo } from '@shared/ipc'
-import { SearchIcon } from './Icons'
+import type { ProjectInfo, TimeMap } from '@shared/ipc'
+import { formatDuration, normalize, relativeTime } from '../format'
+import { PinIcon, SearchIcon } from './Icons'
 
 interface Props {
   projectsDir: string
   projects: ProjectInfo[] | null
   openIds: string[]
+  pinned: string[]
+  lastOpened: Record<string, number>
+  week: TimeMap
   active: boolean
   onOpen: (p: ProjectInfo) => void
+  onTogglePin: (p: ProjectInfo) => void
   onSettings: () => void
   onRefresh: () => void
 }
 
-function relativeTime(ms: number): string {
-  if (!ms) return ''
-  const diff = Date.now() - ms
-  const min = 60_000
-  const hour = 60 * min
-  const day = 24 * hour
-  if (diff < 5 * min) return 'agora'
-  if (diff < hour) return `${Math.floor(diff / min)} min`
-  if (diff < day) return `${Math.floor(diff / hour)} h`
-  if (diff < 2 * day) return 'ontem'
-  if (diff < 7 * day) return `${Math.floor(diff / day)} dias`
-  if (diff < 30 * day) return `${Math.floor(diff / (7 * day))} sem`
-  if (diff < 365 * day) {
-    const months = Math.floor(diff / (30 * day))
-    return months === 1 ? '1 mês' : `${months} meses`
-  }
-  const years = Math.floor(diff / (365 * day))
-  return years === 1 ? '1 ano' : `${years} anos`
+const RECENT_DAYS = 14
+const WEEK_COLORS = ['var(--accent)', '#8B9CFF', '#F5B547']
+const OTHERS_COLOR = '#4A5A6A'
+
+type Filter = { type: 'all' } | { type: 'recent' } | { type: 'tag'; tag: string }
+
+function WeekSummary({ week }: { week: TimeMap }): React.JSX.Element {
+  const entries = Object.entries(week)
+    .filter(([, s]) => s >= 60)
+    .sort((a, b) => b[1] - a[1])
+  const total = entries.reduce((acc, [, s]) => acc + s, 0)
+  const top = entries.slice(0, 3)
+  const others = entries.slice(3).reduce((acc, [, s]) => acc + s, 0)
+  const segments = [
+    ...top.map(([name, s], i) => ({ name, s, color: WEEK_COLORS[i] })),
+    ...(others > 0 ? [{ name: 'outros', s: others, color: OTHERS_COLOR }] : [])
+  ]
+
+  return (
+    <div className="week">
+      <div className="week-total">
+        <span className="label">Esta semana</span>
+        <span className="week-hours">{formatDuration(total)}</span>
+      </div>
+      <div className="week-detail">
+        {total === 0 ? (
+          <span className="week-empty">
+            O tempo conta enquanto a aba de um projeto está ativa e a janela em foco.
+          </span>
+        ) : (
+          <>
+            <div className="week-bar">
+              {segments.map((seg) => (
+                <div key={seg.name} style={{ width: `${(seg.s / total) * 100}%`, background: seg.color }} />
+              ))}
+            </div>
+            <div className="week-legend">
+              {segments.map((seg) => (
+                <span key={seg.name}>
+                  <span style={{ color: seg.color }}>■</span> {seg.name} {formatDuration(seg.s)}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
 }
 
-function normalize(s: string): string {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+interface CardProps {
+  p: ProjectInfo
+  isOpen: boolean
+  isPinned: boolean
+  lastOpened?: number
+  weekSeconds?: number
+  onOpen: () => void
+  onTogglePin: () => void
 }
 
-export function Home({ projectsDir, projects, openIds, active, onOpen, onSettings, onRefresh }: Props): React.JSX.Element {
+function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, onOpen, onTogglePin }: CardProps): React.JSX.Element {
+  return (
+    <div
+      className="card"
+      role="button"
+      tabIndex={0}
+      title={p.path}
+      data-project={p.id}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onOpen()
+        }
+      }}
+    >
+      <div className="card-top">
+        <span className="initials">{p.initials}</span>
+        <div className="card-name">
+          <strong>{p.name}</strong>
+          <span>{p.description || 'sem descrição'}</span>
+        </div>
+        <span className="card-when" title={lastOpened ? 'último acesso' : undefined}>
+          {relativeTime(lastOpened)}
+        </span>
+        <button
+          className={`pin ${isPinned ? 'pinned' : ''}`}
+          aria-label={isPinned ? `Desafixar ${p.name}` : `Fixar ${p.name}`}
+          aria-pressed={isPinned}
+          title={isPinned ? 'Desafixar' : 'Fixar no topo'}
+          onClick={(e) => {
+            e.stopPropagation()
+            onTogglePin()
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <PinIcon filled={isPinned} />
+        </button>
+      </div>
+      <div className="card-tags">
+        {p.tags.map((t) => (
+          <span key={t} className="tag">
+            {t}
+          </span>
+        ))}
+      </div>
+      <div className="card-foot">
+        <span className="branch">⎇ {p.branch ?? 'sem git'}</span>
+        <span className="week-cell" title="horas nesta semana">
+          ◷ {weekSeconds && weekSeconds >= 60 ? formatDuration(weekSeconds) : '—'}
+        </span>
+        <span className={`open ${isOpen ? 'open-tab' : ''}`}>{isOpen ? 'aberto →' : 'abrir →'}</span>
+      </div>
+    </div>
+  )
+}
+
+export function Home(props: Props): React.JSX.Element {
+  const { projectsDir, projects, openIds, pinned, lastOpened, week, active, onOpen, onTogglePin, onSettings, onRefresh } = props
   const [query, setQuery] = useState('')
-  const [tag, setTag] = useState<string | null>(null)
+  const [filter, setFilter] = useState<Filter>({ type: 'all' })
   const searchRef = useRef<HTMLInputElement>(null)
 
   // Ctrl K foca a busca enquanto a home estiver visível (a paleta global vem na Etapa 4).
@@ -61,16 +160,48 @@ export function Home({ projectsDir, projects, openIds, active, onOpen, onSetting
     return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t)
   }, [projects])
 
+  const recentCutoff = Date.now() - RECENT_DAYS * 24 * 3600_000
+
   const visible = useMemo(() => {
     const q = normalize(query.trim())
-    return (projects ?? []).filter((p) => {
-      if (tag && !p.tags.includes(tag)) return false
+    let list = (projects ?? []).filter((p) => {
+      if (filter.type === 'tag' && !p.tags.includes(filter.tag)) return false
+      if (filter.type === 'recent' && !((lastOpened[p.id] ?? 0) >= recentCutoff)) return false
       if (!q) return true
       return normalize(`${p.name} ${p.description} ${p.tags.join(' ')}`).includes(q)
     })
-  }, [projects, query, tag])
+    if (filter.type === 'recent') list = [...list].sort((a, b) => (lastOpened[b.id] ?? 0) - (lastOpened[a.id] ?? 0))
+    return list
+    // recentCutoff muda a cada render; o filtro só precisa recalcular quando os dados mudam.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects, query, filter, lastOpened])
+
+  const pinnedSet = new Set(pinned)
+  // Fixados: na ordem em que foram fixados.
+  const pinnedVisible = filter.type === 'recent' ? [] : pinned.map((id) => visible.find((p) => p.id === id)).filter((p): p is ProjectInfo => !!p)
+  const rest = filter.type === 'recent' ? visible : visible.filter((p) => !pinnedSet.has(p.id))
 
   const total = projects?.length ?? 0
+  const recentCount = (projects ?? []).filter((p) => (lastOpened[p.id] ?? 0) >= recentCutoff).length
+
+  const renderCards = (list: ProjectInfo[]): React.JSX.Element => (
+    <div className="cards">
+      {list.map((p) => (
+        <ProjectCard
+          key={p.id}
+          p={p}
+          isOpen={openIds.includes(p.id)}
+          isPinned={pinnedSet.has(p.id)}
+          lastOpened={lastOpened[p.id]}
+          weekSeconds={week[p.id]}
+          onOpen={() => onOpen(p)}
+          onTogglePin={() => onTogglePin(p)}
+        />
+      ))}
+    </div>
+  )
+
+  const isTag = (t: string): boolean => filter.type === 'tag' && filter.tag === t
 
   return (
     <div className="home">
@@ -90,7 +221,8 @@ export function Home({ projectsDir, projects, openIds, active, onOpen, onSetting
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') setQuery('')
-                if (e.key === 'Enter' && visible.length > 0) onOpen(visible[0])
+                const first = pinnedVisible[0] ?? rest[0]
+                if (e.key === 'Enter' && first) onOpen(first)
               }}
               placeholder="buscar projeto"
               aria-label="Buscar projeto"
@@ -105,16 +237,29 @@ export function Home({ projectsDir, projects, openIds, active, onOpen, onSetting
 
         {total > 0 && (
           <div className="chips">
-            <button className={`chip ${tag === null ? 'active' : ''}`} onClick={() => setTag(null)}>
+            <button className={`chip ${filter.type === 'all' ? 'active' : ''}`} onClick={() => setFilter({ type: 'all' })}>
               Todos · {total}
             </button>
+            <button
+              className={`chip ${filter.type === 'recent' ? 'active' : ''}`}
+              onClick={() => setFilter(filter.type === 'recent' ? { type: 'all' } : { type: 'recent' })}
+              title={`Abertos nos últimos ${RECENT_DAYS} dias`}
+            >
+              Recentes{recentCount ? ` · ${recentCount}` : ''}
+            </button>
             {tags.map((t) => (
-              <button key={t} className={`chip ${tag === t ? 'active' : ''}`} onClick={() => setTag(tag === t ? null : t)}>
+              <button
+                key={t}
+                className={`chip ${isTag(t) ? 'active' : ''}`}
+                onClick={() => setFilter(isTag(t) ? { type: 'all' } : { type: 'tag', tag: t })}
+              >
                 {t}
               </button>
             ))}
           </div>
         )}
+
+        {total > 0 && <WeekSummary week={week} />}
 
         {projects === null ? null : total === 0 ? (
           <div className="empty">
@@ -128,46 +273,35 @@ export function Home({ projectsDir, projects, openIds, active, onOpen, onSetting
           </div>
         ) : (
           <>
+            {pinnedVisible.length > 0 && (
+              <>
+                <div className="section-head">
+                  <span className="label">Fixados</span>
+                  <span className="hint">projetos atuais · sempre no topo da home</span>
+                  <div className="rule" />
+                </div>
+                {renderCards(pinnedVisible)}
+              </>
+            )}
             <div className="section-head">
-              <span className="label">Todos</span>
+              <span className="label">{filter.type === 'recent' ? 'Recentes' : 'Todos'}</span>
               <span className="hint">
-                {visible.length} {visible.length === 1 ? 'projeto' : 'projetos'}
+                {rest.length} {rest.length === 1 ? 'projeto' : 'projetos'}
               </span>
               <div className="rule" />
             </div>
-            {visible.length === 0 ? (
+            {rest.length === 0 ? (
               <div className="empty">
-                <span>Nenhum projeto corresponde à busca.</span>
+                <span>
+                  {filter.type === 'recent' && !query
+                    ? 'Nenhum projeto aberto recentemente.'
+                    : pinnedVisible.length > 0 && !query
+                      ? 'Todos os projetos deste filtro estão fixados.'
+                      : 'Nenhum projeto corresponde à busca.'}
+                </span>
               </div>
             ) : (
-              <div className="cards">
-                {visible.map((p) => {
-                  const isOpen = openIds.includes(p.id)
-                  return (
-                    <button key={p.id} className="card" onClick={() => onOpen(p)} title={p.path}>
-                      <div className="card-top">
-                        <span className="initials">{p.initials}</span>
-                        <div className="card-name">
-                          <strong>{p.name}</strong>
-                          <span>{p.description || 'sem descrição'}</span>
-                        </div>
-                        <span className="card-when">{relativeTime(p.modifiedAt)}</span>
-                      </div>
-                      <div className="card-tags">
-                        {p.tags.map((t) => (
-                          <span key={t} className="tag">
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="card-foot">
-                        <span className="branch">⎇ {p.branch ?? 'sem git'}</span>
-                        <span className={`open ${isOpen ? 'open-tab' : ''}`}>{isOpen ? 'aberto →' : 'abrir →'}</span>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
+              renderCards(rest)
             )}
           </>
         )}

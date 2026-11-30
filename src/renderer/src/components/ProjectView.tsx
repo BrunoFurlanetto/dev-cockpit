@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ProjectInfo, SessionKind } from '@shared/ipc'
-import { CloseIcon, DockerIcon, GitIcon, GlobeIcon, TerminalIcon, VaultIcon } from './Icons'
+import { DEFAULT_LAYOUT, type PanelLayout, type ProjectInfo, type SavedTerminal, type SessionKind } from '@shared/ipc'
+import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 
 interface Session {
@@ -9,36 +9,70 @@ interface Session {
   title: string
   cwd: string
   exited: boolean
+  /** Sessão do Claude restaurada esperando o usuário escolher continuar ou começar nova conversa. */
+  pending: boolean
+  continueConversation: boolean
 }
 
 interface Props {
   project: ProjectInfo
   active: boolean
   accent: string
+  /** undefined = projeto aberto agora (inicia uma sessão do Claude); lista = sessão restaurada. */
+  initialTerminals?: SavedTerminal[]
+  initialCurrent?: number
+  initialLayout?: PanelLayout
+  onSessionsChange: (terminals: SavedTerminal[], current: number) => void
+  onLayoutSaved: () => void
 }
 
-export function ProjectView({ project, active, accent }: Props): React.JSX.Element {
+const MIN_TERMINAL = 420
+const MIN_RIGHT = 280
+const SPLIT = 14 // espaço entre painéis = área de arraste
+const COLLAPSED_H = 40
+
+function claudeTitle(name: string): string {
+  return `claude · ${name}`
+}
+
+export function ProjectView(props: Props): React.JSX.Element {
+  const { project, active, accent, initialTerminals, initialCurrent, initialLayout, onSessionsChange, onLayoutSaved } = props
   const nextKey = useRef(1)
-  const [sessions, setSessions] = useState<Session[]>([])
-  const [current, setCurrent] = useState<number | null>(null)
+
+  const [sessions, setSessions] = useState<Session[]>(() =>
+    (initialTerminals ?? []).map((t) => ({
+      key: nextKey.current++,
+      kind: t.kind,
+      title: t.kind === 'claude' ? claudeTitle(project.name) : 'pwsh',
+      cwd: project.path,
+      exited: false,
+      pending: t.kind === 'claude',
+      continueConversation: false
+    }))
+  )
+  const [current, setCurrent] = useState<number | null>(() => {
+    if (!initialTerminals?.length) return null
+    const idx = Math.min(initialCurrent ?? 0, initialTerminals.length - 1)
+    return idx + 1 // as chaves começam em 1, na mesma ordem
+  })
 
   const addSession = useCallback(
     (kind: SessionKind) => {
       const key = nextKey.current++
-      const title = kind === 'claude' ? `claude · ${project.name}` : 'pwsh'
-      setSessions((s) => [...s, { key, kind, title, cwd: project.path, exited: false }])
+      const title = kind === 'claude' ? claudeTitle(project.name) : 'pwsh'
+      setSessions((s) => [...s, { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false }])
       setCurrent(key)
     },
     [project.name, project.path]
   )
 
-  // Ao abrir o projeto, já inicia uma sessão do Claude.
+  // Projeto aberto agora (não restaurado): já inicia uma sessão do Claude.
   const started = useRef(false)
   useEffect(() => {
     if (started.current) return
     started.current = true
-    addSession('claude')
-  }, [addSession])
+    if (initialTerminals === undefined) addSession('claude')
+  }, [addSession, initialTerminals])
 
   const update = (key: number, patch: Partial<Session>): void =>
     setSessions((s) => s.map((x) => (x.key === key ? { ...x, ...patch } : x)))
@@ -53,13 +87,24 @@ export function ProjectView({ project, active, accent }: Props): React.JSX.Eleme
     setSessions(next)
   }
 
+  // Informa o App para salvar a sessão (sessões encerradas não voltam).
+  const sessionsCb = useRef(onSessionsChange)
+  sessionsCb.current = onSessionsChange
+  useEffect(() => {
+    const alive = sessions.filter((s) => !s.exited)
+    const idx = alive.findIndex((s) => s.key === current)
+    sessionsCb.current(
+      alive.map((s) => ({ kind: s.kind })),
+      Math.max(0, idx)
+    )
+  }, [sessions, current])
+
   // Ctrl+Shift+N: nova sessão do Claude (demais atalhos na Etapa 9).
   useEffect(() => {
     if (!active) return
     const onKey = (e: KeyboardEvent): void => {
       if (!e.ctrlKey || !e.shiftKey || e.altKey) return
-      const k = e.key.toLowerCase()
-      if (k === 'n') {
+      if (e.key.toLowerCase() === 'n') {
         e.preventDefault()
         e.stopPropagation()
         addSession('claude')
@@ -68,6 +113,84 @@ export function ProjectView({ project, active, accent }: Props): React.JSX.Eleme
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [active, addSession])
+
+  // ---------- Layout ----------
+
+  const [layout, setLayoutState] = useState<PanelLayout>(initialLayout ?? DEFAULT_LAYOUT)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const savedCb = useRef(onLayoutSaved)
+  savedCb.current = onLayoutSaved
+
+  const setLayout = useCallback(
+    (patch: Partial<PanelLayout>) => {
+      setLayoutState((prev) => {
+        const next = { ...prev, ...patch }
+        if (saveTimer.current) clearTimeout(saveTimer.current)
+        saveTimer.current = setTimeout(() => {
+          window.cockpit.state.setLayout(project.id, next)
+          savedCb.current()
+        }, 300)
+        return next
+      })
+    },
+    [project.id]
+  )
+
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  const rightColRef = useRef<HTMLDivElement>(null)
+  const [workspaceWidth, setWorkspaceWidth] = useState(0)
+  const [dragging, setDragging] = useState<null | 'x' | 'y'>(null)
+
+  useEffect(() => {
+    const el = workspaceRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setWorkspaceWidth(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const maxRight = Math.max(MIN_RIGHT, workspaceWidth - 2 * SPLIT - MIN_TERMINAL - SPLIT)
+  const rightWidth = Math.min(Math.max(layout.rightWidth, MIN_RIGHT), maxRight)
+
+  const startDrag = (axis: 'x' | 'y') => (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const target = e.currentTarget
+    target.setPointerCapture(e.pointerId)
+    setDragging(axis)
+    const onMove = (ev: PointerEvent): void => {
+      if (axis === 'x' && workspaceRef.current) {
+        const rect = workspaceRef.current.getBoundingClientRect()
+        const w = rect.right - SPLIT - ev.clientX - SPLIT / 2
+        setLayout({ rightWidth: Math.round(Math.min(Math.max(w, MIN_RIGHT), maxRight)) })
+      } else if (axis === 'y' && rightColRef.current) {
+        const rect = rightColRef.current.getBoundingClientRect()
+        const ratio = (ev.clientY - rect.top - SPLIT / 2) / (rect.height - SPLIT)
+        setLayout({ vaultRatio: Math.min(0.85, Math.max(0.15, ratio)) })
+      }
+    }
+    const onUp = (ev: PointerEvent): void => {
+      target.releasePointerCapture(ev.pointerId)
+      target.removeEventListener('pointermove', onMove)
+      target.removeEventListener('pointerup', onUp)
+      target.removeEventListener('pointercancel', onUp)
+      setDragging(null)
+    }
+    target.addEventListener('pointermove', onMove)
+    target.addEventListener('pointerup', onUp)
+    target.addEventListener('pointercancel', onUp)
+  }
+
+  const bothOpen = !layout.vaultCollapsed && !layout.dockerCollapsed
+  const vaultStyle: React.CSSProperties = layout.vaultCollapsed
+    ? { flex: `0 0 ${COLLAPSED_H}px` }
+    : bothOpen
+      ? { flex: `${layout.vaultRatio} 1 0` }
+      : { flex: '1 1 0' }
+  const dockerStyle: React.CSSProperties = layout.dockerCollapsed
+    ? { flex: `0 0 ${COLLAPSED_H}px` }
+    : bothOpen
+      ? { flex: `${1 - layout.vaultRatio} 1 0` }
+      : { flex: '1 1 0' }
 
   const currentSession = sessions.find((s) => s.key === current)
 
@@ -91,7 +214,7 @@ export function ProjectView({ project, active, accent }: Props): React.JSX.Eleme
         </button>
       </aside>
 
-      <div className="workspace">
+      <div className={`workspace ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef}>
         <section className="panel terminal-panel">
           <div className="panel-header">
             <span className="label">Terminal</span>
@@ -133,21 +256,54 @@ export function ProjectView({ project, active, accent }: Props): React.JSX.Eleme
               {'‎'}
               {currentSession?.cwd ?? project.path}
             </span>
+            <button
+              className={`icon-btn ${layout.rightHidden ? '' : 'on'}`}
+              aria-label={layout.rightHidden ? 'Mostrar painéis laterais' : 'Esconder painéis laterais'}
+              aria-pressed={!layout.rightHidden}
+              title={layout.rightHidden ? 'Mostrar Vault e Docker' : 'Esconder Vault e Docker'}
+              onClick={() => setLayout({ rightHidden: !layout.rightHidden })}
+            >
+              <SidePanelIcon />
+            </button>
           </div>
 
           <div className="terminal-stack">
-            {sessions.map((s) => (
-              <TerminalPane
-                key={s.key}
-                projectId={project.id}
-                kind={s.kind}
-                accent={accent}
-                visible={active && s.key === current}
-                onCreated={(info) => update(s.key, { title: info.title, cwd: info.cwd })}
-                onExit={() => update(s.key, { exited: true })}
-                onError={() => update(s.key, { exited: true })}
-              />
-            ))}
+            {sessions.map((s) =>
+              s.pending ? (
+                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === current)}>
+                  <span className="label" style={{ color: 'var(--accent)' }}>
+                    Sessão do Claude restaurada
+                  </span>
+                  <p>Retomar a última conversa deste projeto ou começar uma nova?</p>
+                  <div className="row">
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => update(s.key, { pending: false, continueConversation: true })}
+                    >
+                      continuar conversa
+                    </button>
+                    <button className="btn" onClick={() => update(s.key, { pending: false, continueConversation: false })}>
+                      nova conversa
+                    </button>
+                  </div>
+                  <span className="hint">
+                    continuar executa <code>claude --continue</code> na pasta do projeto
+                  </span>
+                </div>
+              ) : (
+                <TerminalPane
+                  key={s.key}
+                  projectId={project.id}
+                  kind={s.kind}
+                  continueConversation={s.continueConversation}
+                  accent={accent}
+                  visible={active && s.key === current}
+                  onCreated={(info) => update(s.key, { title: info.title, cwd: info.cwd })}
+                  onExit={() => update(s.key, { exited: true })}
+                  onError={() => update(s.key, { exited: true })}
+                />
+              )
+            )}
             {sessions.length === 0 && (
               <div className="terminal-empty">
                 <span>Nenhuma sessão aberta.</span>
@@ -163,6 +319,76 @@ export function ProjectView({ project, active, accent }: Props): React.JSX.Eleme
             )}
           </div>
         </section>
+
+        {!layout.rightHidden && (
+          <>
+            <div
+              className="splitter splitter-x"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Redimensionar painéis"
+              onPointerDown={startDrag('x')}
+              onDoubleClick={() => setLayout({ rightWidth: DEFAULT_LAYOUT.rightWidth })}
+            />
+            <div className="right-col" ref={rightColRef} style={{ width: rightWidth }}>
+              <section className={`panel side-panel ${layout.vaultCollapsed ? 'collapsed' : ''}`} style={vaultStyle}>
+                <div className="panel-header">
+                  <span className="label">Vault</span>
+                  <span className="panel-sub">Obsidian</span>
+                  <button
+                    className="icon-btn collapse-btn"
+                    aria-label={layout.vaultCollapsed ? 'Expandir Vault' : 'Recolher Vault'}
+                    aria-expanded={!layout.vaultCollapsed}
+                    onClick={() => setLayout({ vaultCollapsed: !layout.vaultCollapsed })}
+                  >
+                    <ChevronIcon up={layout.vaultCollapsed} />
+                  </button>
+                </div>
+                {!layout.vaultCollapsed && (
+                  <div className="panel-placeholder">
+                    <VaultIcon size={22} />
+                    <span>Notas do vault chegam na Etapa 5.</span>
+                  </div>
+                )}
+              </section>
+
+              {bothOpen ? (
+                <div
+                  className="splitter splitter-y"
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Redimensionar Vault e Docker"
+                  onPointerDown={startDrag('y')}
+                  onDoubleClick={() => setLayout({ vaultRatio: DEFAULT_LAYOUT.vaultRatio })}
+                />
+              ) : (
+                <div className="split-gap" />
+              )}
+
+              <section className={`panel side-panel ${layout.dockerCollapsed ? 'collapsed' : ''}`} style={dockerStyle}>
+                <div className="panel-header">
+                  <span className="label">Docker</span>
+                  <span className="panel-sub">containers do projeto</span>
+                  <button
+                    className="icon-btn collapse-btn"
+                    aria-label={layout.dockerCollapsed ? 'Expandir Docker' : 'Recolher Docker'}
+                    aria-expanded={!layout.dockerCollapsed}
+                    onClick={() => setLayout({ dockerCollapsed: !layout.dockerCollapsed })}
+                  >
+                    <ChevronIcon up={layout.dockerCollapsed} />
+                  </button>
+                </div>
+                {!layout.dockerCollapsed && (
+                  <div className="panel-placeholder">
+                    <DockerIcon size={22} />
+                    <span>Containers do projeto chegam na Etapa 3.</span>
+                  </div>
+                )}
+              </section>
+              {layout.vaultCollapsed && layout.dockerCollapsed && <div style={{ flex: 1 }} />}
+            </div>
+          </>
+        )}
       </div>
     </>
   )

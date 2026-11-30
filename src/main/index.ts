@@ -1,19 +1,51 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
 import { IPC, type AppConfig, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
 import { getConfig, isConfigured, setConfig } from './config'
 import { listProjects, resolveProjectPath } from './projects'
 import { killAll, killSession, resizeSession, shellName, spawnSession, writeSession } from './pty'
+import {
+  clearSession,
+  getInitialState,
+  getWindowState,
+  saveSession,
+  saveWindowState,
+  setLayout,
+  setPinned,
+  touchProject,
+  type WindowState
+} from './state'
+import {
+  registerInput,
+  setActiveProject,
+  setFocused,
+  startTimeTracking,
+  stopTimeTracking,
+  summary
+} from './time'
 
 let mainWindow: BrowserWindow | null = null
 
 // Permite isolar os dados do app (testes automatizados, perfis separados).
 if (process.env['COCKPIT_USER_DATA']) app.setPath('userData', process.env['COCKPIT_USER_DATA'])
 
+/** Usa a posição salva só se ela ainda cair (em boa parte) dentro de algum monitor. */
+function restoredBounds(saved: WindowState | null): Partial<Electron.Rectangle> {
+  if (!saved || saved.x === undefined || saved.y === undefined) {
+    return { width: saved?.width ?? 1440, height: saved?.height ?? 900 }
+  }
+  const rect = { x: saved.x, y: saved.y, width: saved.width, height: saved.height }
+  const area = screen.getDisplayMatching(rect).workArea
+  const ix = Math.max(0, Math.min(rect.x + rect.width, area.x + area.width) - Math.max(rect.x, area.x))
+  const iy = Math.max(0, Math.min(rect.y + rect.height, area.y + area.height) - Math.max(rect.y, area.y))
+  const visible = ix >= Math.min(200, rect.width) && iy >= Math.min(120, rect.height)
+  return visible ? rect : { width: Math.min(rect.width, area.width), height: Math.min(rect.height, area.height) }
+}
+
 function createWindow(): void {
+  const saved = getWindowState()
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    ...restoredBounds(saved),
     minWidth: 960,
     minHeight: 600,
     frame: false,
@@ -29,10 +61,36 @@ function createWindow(): void {
   })
 
   const win = mainWindow
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    if (saved?.maximized) win.maximize()
+    win.show()
+  })
   win.on('maximize', () => win.webContents.send(IPC.windowMaximizedChanged, true))
   win.on('unmaximize', () => win.webContents.send(IPC.windowMaximizedChanged, false))
+
+  // Posição/tamanho: grava com debounce e ao fechar.
+  let boundsTimer: NodeJS.Timeout | null = null
+  const persistBounds = (): void => {
+    if (win.isDestroyed() || win.isMinimized()) return
+    const b = win.getNormalBounds()
+    saveWindowState({ x: b.x, y: b.y, width: b.width, height: b.height, maximized: win.isMaximized() })
+  }
+  const schedulePersist = (): void => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(persistBounds, 500)
+  }
+  win.on('resize', schedulePersist)
+  win.on('move', schedulePersist)
+  win.on('maximize', schedulePersist)
+  win.on('unmaximize', schedulePersist)
+  win.on('close', persistBounds)
+
+  win.on('focus', () => setFocused(true))
+  win.on('blur', () => setFocused(false))
+
   win.on('closed', () => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    setFocused(false)
     killAll()
     mainWindow = null
   })
@@ -89,7 +147,7 @@ function registerIpc(): void {
       cwd,
       cols: Number(opts.cols),
       rows: Number(opts.rows),
-      claudeCommand: cfg.claudeCommand,
+      claudeCommand: cfg.claudeCommand + (kind === 'claude' && opts.continueConversation ? ' --continue' : ''),
       owner: e.sender
     })
     const title = kind === 'claude' ? `claude · ${opts.projectId}` : shellName()
@@ -97,7 +155,10 @@ function registerIpc(): void {
   })
 
   ipcMain.on(IPC.ptyWrite, (_e, id: string, data: string) => {
-    if (typeof id === 'string' && typeof data === 'string') writeSession(id, data)
+    if (typeof id === 'string' && typeof data === 'string') {
+      writeSession(id, data)
+      registerInput()
+    }
   })
   ipcMain.on(IPC.ptyResize, (_e, id: string, cols: number, rows: number) => {
     if (typeof id === 'string') resizeSession(id, Number(cols), Number(rows))
@@ -118,6 +179,19 @@ function registerIpc(): void {
   ipcMain.on(IPC.shellOpenExternal, (_e, url: string) => {
     if (typeof url === 'string') openExternalSafe(url)
   })
+
+  // Sessão, fixados, último acesso, layout.
+  ipcMain.handle(IPC.stateInitial, () => getInitialState())
+  ipcMain.on(IPC.sessionSave, (_e, session: unknown) => saveSession(session))
+  ipcMain.on(IPC.sessionClear, () => clearSession())
+  ipcMain.handle(IPC.projectsSetPinned, (_e, id: unknown, pinned: unknown) => setPinned(id, Boolean(pinned)))
+  ipcMain.handle(IPC.projectsTouch, (_e, id: unknown) => touchProject(id))
+  ipcMain.on(IPC.layoutSet, (_e, id: unknown, layout: unknown) => setLayout(id, layout))
+
+  // Tempo por projeto.
+  ipcMain.on(IPC.timeSetActive, (_e, id: unknown) => setActiveProject(typeof id === 'string' ? id : null))
+  ipcMain.on(IPC.timeActivity, () => registerInput())
+  ipcMain.handle(IPC.timeGet, () => summary())
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -134,13 +208,19 @@ if (!gotLock) {
   app.whenReady().then(() => {
     app.setAppUserModelId('dev.cockpit')
     registerIpc()
+    startTimeTracking((s) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.timeChanged, s)
+    })
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
   })
 
-  app.on('before-quit', killAll)
+  app.on('before-quit', () => {
+    stopTimeTracking()
+    killAll()
+  })
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })

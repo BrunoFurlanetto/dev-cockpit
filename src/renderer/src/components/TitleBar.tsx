@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ProjectInfo } from '@shared/ipc'
-import { CloseIcon, GearIcon, GridIcon, MaximizeIcon, MinimizeIcon, PromptIcon, WinCloseIcon } from './Icons'
+import { formatDuration } from '../format'
+import { ClockIcon, CloseIcon, GearIcon, GridIcon, MaximizeIcon, MinimizeIcon, PromptIcon, WinCloseIcon } from './Icons'
 
 interface Props {
   openProjects: ProjectInfo[]
@@ -9,6 +10,8 @@ interface Props {
   onClose: (id: string) => void
   onSettings: () => void
   showTabs: boolean
+  /** Cronômetro do projeto ativo (tempo de hoje). */
+  timer: { name: string; seconds: number } | null
 }
 
 function useClock(): string {
@@ -21,7 +24,7 @@ function useClock(): string {
   return now
 }
 
-export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs }: Props): React.JSX.Element {
+export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer }: Props): React.JSX.Element {
   const clock = useClock()
   const [maximized, setMaximized] = useState(false)
 
@@ -72,6 +75,12 @@ export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, 
       )}
 
       <div className="titlebar-right">
+        {timer && (
+          <span className="timer" title="Tempo neste projeto hoje (pausa após 5 min sem input ou com a janela fora de foco)">
+            <ClockIcon />
+            {timer.name} <span className="strong">{formatDuration(timer.seconds)} hoje</span>
+          </span>
+        )}
         {showTabs && (
           <button className="icon-btn" onClick={onSettings} aria-label="Configurações" title="Configurações">
             <GearIcon />

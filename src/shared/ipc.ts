@@ -28,6 +28,8 @@ export interface PtyCreateOptions {
   kind: SessionKind
   cols: number
   rows: number
+  /** Só para sessões do Claude: retoma a última conversa (`--continue`). */
+  continueConversation?: boolean
 }
 
 export interface PtyCreated {
@@ -39,6 +41,53 @@ export interface PtyCreated {
 export interface PtyExit {
   id: string
   exitCode: number
+}
+
+// ---------- Etapa 2: sessão, fixados, layout, tempo ----------
+
+export interface SavedTerminal {
+  kind: SessionKind
+}
+
+export interface SavedSession {
+  openTabs: string[]
+  active: string // 'home' | projectId
+  terminals: Record<string, SavedTerminal[]>
+  /** Índice da sessão de terminal ativa em cada projeto. */
+  currentTerminal: Record<string, number>
+}
+
+export interface PanelLayout {
+  /** Largura da coluna direita (Vault + Docker), em px. */
+  rightWidth: number
+  rightHidden: boolean
+  /** Fração da altura da coluna direita ocupada pelo Vault (0–1). */
+  vaultRatio: number
+  vaultCollapsed: boolean
+  dockerCollapsed: boolean
+}
+
+export const DEFAULT_LAYOUT: PanelLayout = {
+  rightWidth: 440,
+  rightHidden: false,
+  vaultRatio: 0.52,
+  vaultCollapsed: false,
+  dockerCollapsed: false
+}
+
+export interface InitialState {
+  session: SavedSession | null
+  pinned: string[]
+  lastOpened: Record<string, number>
+  layouts: Record<string, PanelLayout>
+}
+
+/** Segundos por projeto. */
+export type TimeMap = Record<string, number>
+
+export interface TimeSummary {
+  today: TimeMap
+  week: TimeMap
 }
 
 export const IPC = {
@@ -56,7 +105,17 @@ export const IPC = {
   windowToggleMaximize: 'window:toggle-maximize',
   windowClose: 'window:close',
   windowMaximizedChanged: 'window:maximized-changed',
-  shellOpenExternal: 'shell:open-external'
+  shellOpenExternal: 'shell:open-external',
+  stateInitial: 'state:initial',
+  sessionSave: 'session:save',
+  sessionClear: 'session:clear',
+  projectsSetPinned: 'projects:set-pinned',
+  projectsTouch: 'projects:touch',
+  layoutSet: 'layout:set',
+  timeSetActive: 'time:set-active',
+  timeActivity: 'time:activity',
+  timeGet: 'time:get',
+  timeChanged: 'time:changed'
 } as const
 
 export interface CockpitApi {
@@ -86,5 +145,19 @@ export interface CockpitApi {
   }
   shell: {
     openExternal(url: string): void
+  }
+  state: {
+    initial(): Promise<InitialState>
+    saveSession(session: SavedSession): void
+    clearSession(): void
+    setPinned(projectId: string, pinned: boolean): Promise<string[]>
+    touch(projectId: string): Promise<Record<string, number>>
+    setLayout(projectId: string, layout: PanelLayout): void
+  }
+  time: {
+    setActive(projectId: string | null): void
+    activity(): void
+    get(): Promise<TimeSummary>
+    onChanged(cb: (summary: TimeSummary) => void): () => void
   }
 }

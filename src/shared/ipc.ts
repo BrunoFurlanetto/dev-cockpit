@@ -16,11 +16,16 @@ export interface ProjectInfo {
   description: string
   tags: string[]
   branch: string | null
+  /** Arquivo compose na raiz do projeto (nome do arquivo), se houver. */
+  composeFile: string | null
   /** Data da última modificação da pasta (ms). */
   modifiedAt: number
 }
 
-export type SessionKind = 'claude' | 'shell'
+export type SessionKind = 'claude' | 'shell' | 'command'
+
+/** Comandos pré-definidos que o main sabe executar (o renderer nunca envia comando livre). */
+export type CommandId = 'compose-up' | 'compose-down'
 
 export interface PtyCreateOptions {
   /** O main resolve o cwd a partir do id; o renderer nunca passa caminhos. */
@@ -30,6 +35,8 @@ export interface PtyCreateOptions {
   rows: number
   /** Só para sessões do Claude: retoma a última conversa (`--continue`). */
   continueConversation?: boolean
+  /** Só para kind 'command'. */
+  commandId?: CommandId
 }
 
 export interface PtyCreated {
@@ -46,7 +53,8 @@ export interface PtyExit {
 // ---------- Etapa 2: sessão, fixados, layout, tempo ----------
 
 export interface SavedTerminal {
-  kind: SessionKind
+  /** Sessões 'command' não são restauradas. */
+  kind: Exclude<SessionKind, 'command'>
 }
 
 export interface SavedSession {
@@ -90,6 +98,57 @@ export interface TimeSummary {
   week: TimeMap
 }
 
+// ---------- Etapa 3: Docker ----------
+
+export interface DockerEngineStatus {
+  up: boolean
+  version: string | null
+  /** Ex.: 'WSL2' */
+  platform: string | null
+  /** Docker Desktop instalado (permite oferecer "iniciar Docker Desktop"). */
+  desktopAvailable: boolean
+}
+
+export interface ContainerInfo {
+  id: string
+  name: string
+  service: string | null
+  image: string
+  /** running, exited, paused, restarting, created, dead */
+  state: string
+  /** Texto do Docker, ex.: "Up 3 minutes" */
+  status: string
+  /** Portas publicadas, ex.: ["8000→8000"] */
+  ports: string[]
+}
+
+export interface ContainerStats {
+  id: string
+  cpu: number
+  memUsage: number
+  memLimit: number
+}
+
+export interface ProjectDockerSummary {
+  hasCompose: boolean
+  running: number
+  total: number
+}
+
+export interface DockerSummary {
+  engine: DockerEngineStatus
+  projects: Record<string, ProjectDockerSummary>
+}
+
+export interface DockerLogLine {
+  containerId: string
+  name: string
+  text: string
+  stream: 'out' | 'err'
+}
+
+export type ContainerAction = 'start' | 'stop' | 'restart'
+
 export const IPC = {
   configGet: 'config:get',
   configSet: 'config:set',
@@ -115,7 +174,16 @@ export const IPC = {
   timeSetActive: 'time:set-active',
   timeActivity: 'time:activity',
   timeGet: 'time:get',
-  timeChanged: 'time:changed'
+  timeChanged: 'time:changed',
+  dockerSummary: 'docker:summary',
+  dockerChanged: 'docker:changed',
+  dockerContainers: 'docker:containers',
+  dockerStats: 'docker:stats',
+  dockerAction: 'docker:action',
+  dockerLogsSubscribe: 'docker:logs-subscribe',
+  dockerLogsUnsubscribe: 'docker:logs-unsubscribe',
+  dockerLogs: 'docker:logs',
+  dockerStartDesktop: 'docker:start-desktop'
 } as const
 
 export interface CockpitApi {
@@ -159,5 +227,16 @@ export interface CockpitApi {
     activity(): void
     get(): Promise<TimeSummary>
     onChanged(cb: (summary: TimeSummary) => void): () => void
+  }
+  docker: {
+    summary(): Promise<DockerSummary>
+    onChanged(cb: (summary: DockerSummary) => void): () => void
+    containers(projectId: string): Promise<ContainerInfo[]>
+    stats(projectId: string): Promise<ContainerStats[]>
+    action(projectId: string, containerId: string, action: ContainerAction): Promise<void>
+    subscribeLogs(projectId: string): void
+    unsubscribeLogs(projectId: string): void
+    onLogs(cb: (projectId: string, lines: DockerLogLine[]) => void): () => void
+    startDesktop(): Promise<boolean>
   }
 }

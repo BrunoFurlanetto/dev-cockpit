@@ -3,13 +3,14 @@ import { Terminal, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { SearchAddon } from '@xterm/addon-search'
-import type { PtyCreated, SessionKind } from '@shared/ipc'
+import type { CommandId, PtyCreated, SessionKind } from '@shared/ipc'
 import { attachSession, ensureTerminalBus } from '../terminalBus'
 
 interface Props {
   projectId: string
   kind: SessionKind
   continueConversation?: boolean
+  commandId?: CommandId
   visible: boolean
   accent: string
   onCreated: (info: PtyCreated) => void
@@ -43,7 +44,7 @@ function themeFor(accent: string): ITheme {
   }
 }
 
-export function TerminalPane({ projectId, kind, continueConversation, visible, accent, onCreated, onExit, onError }: Props): React.JSX.Element {
+export function TerminalPane({ projectId, kind, continueConversation, commandId, visible, accent, onCreated, onExit, onError }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -106,7 +107,7 @@ export function TerminalPane({ projectId, kind, continueConversation, visible, a
     let detach: (() => void) | null = null
 
     window.cockpit.pty
-      .create({ projectId, kind, cols: term.cols, rows: term.rows, continueConversation })
+      .create({ projectId, kind, cols: term.cols, rows: term.rows, continueConversation, commandId })
       .then((info) => {
         if (disposed) {
           window.cockpit.pty.kill(info.id)

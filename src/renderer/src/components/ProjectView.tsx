@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DEFAULT_LAYOUT, type PanelLayout, type ProjectInfo, type SavedTerminal, type SessionKind } from '@shared/ipc'
+import {
+  DEFAULT_LAYOUT,
+  type CommandId,
+  type DockerSummary,
+  type PanelLayout,
+  type ProjectInfo,
+  type SavedTerminal,
+  type SessionKind
+} from '@shared/ipc'
 import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
+import { DockerPanel } from './DockerPanel'
 
 interface Session {
   key: number
@@ -12,6 +21,7 @@ interface Session {
   /** Sessão do Claude restaurada esperando o usuário escolher continuar ou começar nova conversa. */
   pending: boolean
   continueConversation: boolean
+  commandId?: CommandId
 }
 
 interface Props {
@@ -22,6 +32,7 @@ interface Props {
   initialTerminals?: SavedTerminal[]
   initialCurrent?: number
   initialLayout?: PanelLayout
+  docker: DockerSummary | null
   onSessionsChange: (terminals: SavedTerminal[], current: number) => void
   onLayoutSaved: () => void
 }
@@ -36,7 +47,7 @@ function claudeTitle(name: string): string {
 }
 
 export function ProjectView(props: Props): React.JSX.Element {
-  const { project, active, accent, initialTerminals, initialCurrent, initialLayout, onSessionsChange, onLayoutSaved } = props
+  const { project, active, accent, initialTerminals, initialCurrent, initialLayout, docker, onSessionsChange, onLayoutSaved } = props
   const nextKey = useRef(1)
 
   const [sessions, setSessions] = useState<Session[]>(() =>
@@ -66,6 +77,20 @@ export function ProjectView(props: Props): React.JSX.Element {
     [project.name, project.path]
   )
 
+  /** Comandos pré-definidos (compose up/down) rodam numa aba de terminal própria. */
+  const addCommand = useCallback(
+    (commandId: CommandId) => {
+      const key = nextKey.current++
+      const title = commandId.replace('-', ' ')
+      setSessions((s) => [
+        ...s,
+        { key, kind: 'command', title, cwd: project.path, exited: false, pending: false, continueConversation: false, commandId }
+      ])
+      setCurrent(key)
+    },
+    [project.path]
+  )
+
   // Projeto aberto agora (não restaurado): já inicia uma sessão do Claude.
   const started = useRef(false)
   useEffect(() => {
@@ -91,10 +116,11 @@ export function ProjectView(props: Props): React.JSX.Element {
   const sessionsCb = useRef(onSessionsChange)
   sessionsCb.current = onSessionsChange
   useEffect(() => {
-    const alive = sessions.filter((s) => !s.exited)
+    // Abas de comando (compose) não são restauradas.
+    const alive = sessions.filter((s) => !s.exited && s.kind !== 'command')
     const idx = alive.findIndex((s) => s.key === current)
     sessionsCb.current(
-      alive.map((s) => ({ kind: s.kind })),
+      alive.map((s) => ({ kind: s.kind as SavedTerminal['kind'] })),
       Math.max(0, idx)
     )
   }, [sessions, current])
@@ -203,7 +229,12 @@ export function ProjectView(props: Props): React.JSX.Element {
         <button className="side-btn" aria-label="Vault" title="Vault · em breve" disabled>
           <VaultIcon />
         </button>
-        <button className="side-btn" aria-label="Docker" title="Docker · em breve" disabled>
+        <button
+          className="side-btn"
+          aria-label="Docker"
+          title="Mostrar painel Docker"
+          onClick={() => setLayout({ rightHidden: false, dockerCollapsed: false })}
+        >
           <DockerIcon />
         </button>
         <button className="side-btn" aria-label="Browser" title="Browser · em breve" disabled>
@@ -296,6 +327,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                   projectId={project.id}
                   kind={s.kind}
                   continueConversation={s.continueConversation}
+                  commandId={s.commandId}
                   accent={accent}
                   visible={active && s.key === current}
                   onCreated={(info) => update(s.key, { title: info.title, cwd: info.cwd })}
@@ -365,26 +397,15 @@ export function ProjectView(props: Props): React.JSX.Element {
                 <div className="split-gap" />
               )}
 
-              <section className={`panel side-panel ${layout.dockerCollapsed ? 'collapsed' : ''}`} style={dockerStyle}>
-                <div className="panel-header">
-                  <span className="label">Docker</span>
-                  <span className="panel-sub">containers do projeto</span>
-                  <button
-                    className="icon-btn collapse-btn"
-                    aria-label={layout.dockerCollapsed ? 'Expandir Docker' : 'Recolher Docker'}
-                    aria-expanded={!layout.dockerCollapsed}
-                    onClick={() => setLayout({ dockerCollapsed: !layout.dockerCollapsed })}
-                  >
-                    <ChevronIcon up={layout.dockerCollapsed} />
-                  </button>
-                </div>
-                {!layout.dockerCollapsed && (
-                  <div className="panel-placeholder">
-                    <DockerIcon size={22} />
-                    <span>Containers do projeto chegam na Etapa 3.</span>
-                  </div>
-                )}
-              </section>
+              <DockerPanel
+                project={project}
+                docker={docker}
+                visible={active && !layout.dockerCollapsed}
+                collapsed={layout.dockerCollapsed}
+                style={dockerStyle}
+                onToggleCollapse={() => setLayout({ dockerCollapsed: !layout.dockerCollapsed })}
+                onCommand={addCommand}
+              />
               {layout.vaultCollapsed && layout.dockerCollapsed && <div style={{ flex: 1 }} />}
             </div>
           </>

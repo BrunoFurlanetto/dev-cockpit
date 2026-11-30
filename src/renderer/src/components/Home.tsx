@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ProjectInfo, TimeMap } from '@shared/ipc'
+import type { DockerSummary, ProjectInfo, TimeMap } from '@shared/ipc'
 import { formatDuration, normalize, relativeTime } from '../format'
 import { PinIcon, SearchIcon } from './Icons'
 
@@ -10,6 +10,7 @@ interface Props {
   pinned: string[]
   lastOpened: Record<string, number>
   week: TimeMap
+  docker: DockerSummary | null
   active: boolean
   onOpen: (p: ProjectInfo) => void
   onTogglePin: (p: ProjectInfo) => void
@@ -21,7 +22,7 @@ const RECENT_DAYS = 14
 const WEEK_COLORS = ['var(--accent)', '#8B9CFF', '#F5B547']
 const OTHERS_COLOR = '#4A5A6A'
 
-type Filter = { type: 'all' } | { type: 'recent' } | { type: 'tag'; tag: string }
+type Filter = { type: 'all' } | { type: 'recent' } | { type: 'docker' } | { type: 'tag'; tag: string }
 
 function WeekSummary({ week }: { week: TimeMap }): React.JSX.Element {
   const entries = Object.entries(week)
@@ -73,11 +74,13 @@ interface CardProps {
   isPinned: boolean
   lastOpened?: number
   weekSeconds?: number
+  /** null = projeto sem Docker; true/false = algum container rodando. */
+  dockerRunning: boolean | null
   onOpen: () => void
   onTogglePin: () => void
 }
 
-function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, onOpen, onTogglePin }: CardProps): React.JSX.Element {
+function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunning, onOpen, onTogglePin }: CardProps): React.JSX.Element {
   return (
     <div
       className="card"
@@ -128,6 +131,12 @@ function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, onOpen, onT
         <span className="week-cell" title="horas nesta semana">
           ◷ {weekSeconds && weekSeconds >= 60 ? formatDuration(weekSeconds) : '—'}
         </span>
+        {dockerRunning !== null && (
+          <span className="docker-cell" title={dockerRunning ? 'algum container rodando' : 'nenhum container rodando'}>
+            <span className="status-dot" style={{ background: dockerRunning ? 'var(--ok)' : 'var(--faint)' }} />
+            docker
+          </span>
+        )}
         <span className={`open ${isOpen ? 'open-tab' : ''}`}>{isOpen ? 'aberto →' : 'abrir →'}</span>
       </div>
     </div>
@@ -135,7 +144,14 @@ function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, onOpen, onT
 }
 
 export function Home(props: Props): React.JSX.Element {
-  const { projectsDir, projects, openIds, pinned, lastOpened, week, active, onOpen, onTogglePin, onSettings, onRefresh } = props
+  const { projectsDir, projects, openIds, pinned, lastOpened, week, docker, active, onOpen, onTogglePin, onSettings, onRefresh } = props
+
+  /** Projeto "tem Docker": arquivo compose ou containers conhecidos. */
+  const dockerOf = (p: ProjectInfo): boolean | null => {
+    const d = docker?.projects[p.id]
+    if (d && d.total > 0) return d.running > 0
+    return p.composeFile || d?.hasCompose ? false : null
+  }
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>({ type: 'all' })
   const searchRef = useRef<HTMLInputElement>(null)
@@ -167,6 +183,7 @@ export function Home(props: Props): React.JSX.Element {
     let list = (projects ?? []).filter((p) => {
       if (filter.type === 'tag' && !p.tags.includes(filter.tag)) return false
       if (filter.type === 'recent' && !((lastOpened[p.id] ?? 0) >= recentCutoff)) return false
+      if (filter.type === 'docker' && dockerOf(p) === null) return false
       if (!q) return true
       return normalize(`${p.name} ${p.description} ${p.tags.join(' ')}`).includes(q)
     })
@@ -174,7 +191,7 @@ export function Home(props: Props): React.JSX.Element {
     return list
     // recentCutoff muda a cada render; o filtro só precisa recalcular quando os dados mudam.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, query, filter, lastOpened])
+  }, [projects, query, filter, lastOpened, docker])
 
   const pinnedSet = new Set(pinned)
   // Fixados: na ordem em que foram fixados.
@@ -194,6 +211,7 @@ export function Home(props: Props): React.JSX.Element {
           isPinned={pinnedSet.has(p.id)}
           lastOpened={lastOpened[p.id]}
           weekSeconds={week[p.id]}
+          dockerRunning={dockerOf(p)}
           onOpen={() => onOpen(p)}
           onTogglePin={() => onTogglePin(p)}
         />
@@ -247,7 +265,14 @@ export function Home(props: Props): React.JSX.Element {
             >
               Recentes{recentCount ? ` · ${recentCount}` : ''}
             </button>
-            {tags.map((t) => (
+            <button
+              className={`chip ${filter.type === 'docker' ? 'active' : ''}`}
+              onClick={() => setFilter(filter.type === 'docker' ? { type: 'all' } : { type: 'docker' })}
+              title="Projetos com docker-compose ou containers"
+            >
+              Com Docker
+            </button>
+            {tags.filter((t) => t !== 'Docker').map((t) => (
               <button
                 key={t}
                 className={`chip ${isTag(t) ? 'active' : ''}`}

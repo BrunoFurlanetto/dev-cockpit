@@ -40,16 +40,16 @@ export interface SpawnOptions {
   cwd: string
   cols: number
   rows: number
-  claudeCommand: string
+  /** Comando executado dentro do shell (sessões 'claude' e 'command'). */
+  command?: string
   owner: WebContents
 }
 
 export function spawnSession(opts: SpawnOptions): string {
   const shell = resolveShell()
-  // Sessão do Claude roda dentro do shell com -NoExit: ao sair do Claude
-  // (ou se o comando falhar), o terminal continua utilizável na mesma pasta.
-  const args =
-    opts.kind === 'claude' ? ['-NoLogo', '-NoExit', '-Command', opts.claudeCommand] : ['-NoLogo']
+  // Claude e comandos rodam dentro do shell com -NoExit: ao terminar (ou se o
+  // comando falhar), o terminal continua utilizável na mesma pasta.
+  const args = opts.kind !== 'shell' && opts.command ? ['-NoLogo', '-NoExit', '-Command', opts.command] : ['-NoLogo']
 
   const env = { ...process.env } as Record<string, string>
   env.COLORTERM = 'truecolor'

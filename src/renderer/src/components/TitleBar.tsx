@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ProjectInfo } from '@shared/ipc'
+import type { DockerEngineStatus, ProjectInfo } from '@shared/ipc'
 import { formatDuration } from '../format'
 import { ClockIcon, CloseIcon, GearIcon, GridIcon, MaximizeIcon, MinimizeIcon, PromptIcon, WinCloseIcon } from './Icons'
 
@@ -12,6 +12,7 @@ interface Props {
   showTabs: boolean
   /** Cronômetro do projeto ativo (tempo de hoje). */
   timer: { name: string; seconds: number } | null
+  engine: DockerEngineStatus | null
 }
 
 function useClock(): string {
@@ -24,7 +25,7 @@ function useClock(): string {
   return now
 }
 
-export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer }: Props): React.JSX.Element {
+export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine }: Props): React.JSX.Element {
   const clock = useClock()
   const [maximized, setMaximized] = useState(false)
 
@@ -75,6 +76,12 @@ export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, 
       )}
 
       <div className="titlebar-right">
+        {engine && (
+          <span className="engine" title={engine.up ? `Docker Engine ${engine.version ?? ''} rodando` : 'Docker Engine parado'}>
+            <span className="engine-dot" style={{ background: engine.up ? 'var(--ok)' : 'var(--faint)' }} />
+            ENGINE
+          </span>
+        )}
         {timer && (
           <span className="timer" title="Tempo neste projeto hoje (pausa após 5 min sem input ou com a janela fora de foco)">
             <ClockIcon />

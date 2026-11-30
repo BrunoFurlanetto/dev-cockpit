@@ -13,12 +13,14 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web"
   },
   "dependencies": {
-    "@lydell/node-pty": "1.2.0-beta.18"
+    "@lydell/node-pty": "1.2.0-beta.18",
+    "dockerode": "^5.0.1"
   },
   "devDependencies": {
     "@fontsource/inter": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/space-grotesk": "^5.3.0",
+    "@types/dockerode": "^4.0.2",
     "@types/node": "^22.0.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

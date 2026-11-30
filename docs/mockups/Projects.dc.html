@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Dev Cockpit — Projetos</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#090D12}
+a{color:#5EE1F0}a:hover{color:#A5F0F8}
+.grid-bg{background-image:radial-gradient(#16202A 1px,transparent 1px);background-size:22px 22px}
+.card{transition:border-color .15s,background .15s}
+.card:hover{border-color:#2F4656;background:#0F1720}
+</style>
+</helmet>
+<div class="grid-bg" style="min-height: 1000px; background-color: #090D12; color: #DCE6EE; font-family: Inter, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column">
+
+<header style="height: 52px; display: flex; align-items: center; gap: 20px; padding: 0 16px; border-bottom: 1px solid #1C2631; background: #0B1016; flex-wrap: wrap">
+  <div style="display: flex; align-items: center; gap: 10px">
+    <div style="width: 26px; height: 26px; border: 1.5px solid {{accent}}; border-radius: 7px; display: flex; align-items: center; justify-content: center">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{accent}}" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 7l5 5-5 5M13 17h6"/></svg>
+    </div>
+    <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; letter-spacing: 0.14em; font-size: 14px">DEV<span style="color: {{accent}}">//</span>COCKPIT</span>
+  </div>
+  <nav style="display: flex; gap: 4px; flex-wrap: wrap" aria-label="Abas">
+    <span style="background: #131B24; color: #DCE6EE; border: 1px solid #26323F; border-bottom: 1px solid {{accent}}; border-radius: 8px; padding: 6px 12px; font: 500 12px Inter; display: flex; gap: 8px; align-items: center"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Projetos</span>
+    <a href="Main.dc.html" style="color: #8A9AA9; border: 1px solid transparent; border-radius: 8px; padding: 6px 12px; font: 500 12px Inter; text-decoration: none">sgo</a>
+    <a href="Main.dc.html" style="color: #8A9AA9; border: 1px solid transparent; border-radius: 8px; padding: 6px 12px; font: 500 12px Inter; text-decoration: none">crivo</a>
+  </nav>
+  <div style="flex: 1"></div>
+  <span style="font: 400 13px 'JetBrains Mono', monospace; color: #DCE6EE">08:37</span>
+</header>
+
+<main style="flex: 1; width: 100%; max-width: 1360px; margin: 0 auto; box-sizing: border-box; padding: 36px 32px 40px; display: flex; flex-direction: column; gap: 22px">
+  <div style="display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <span style="font: 600 10px 'JetBrains Mono', monospace; letter-spacing: 0.18em; color: {{accent}}">~/[PASTA DE PROJETOS]</span>
+      <h1 style="margin: 0; font: 600 30px 'Space Grotesk', sans-serif; color: #F1F6F9">Projetos</h1>
+    </div>
+    <div style="flex: 1"></div>
+    <label style="display: flex; align-items: center; gap: 8px; background: #0C1218; border: 1px solid #26323F; border-radius: 8px; padding: 9px 12px; color: #6F8090; width: 300px; max-width: 100%; box-sizing: border-box">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input placeholder="buscar projeto" aria-label="Buscar projeto" style="flex: 1; background: transparent; border: 0; outline: 0; color: #DCE6EE; font: 400 13px Inter">
+      <span style="font: 500 10px 'JetBrains Mono', monospace; border: 1px solid #26323F; border-radius: 4px; padding: 1px 5px">Ctrl K</span>
+    </label>
+    <button style="background: transparent; border: 1px solid #26323F; color: #C5D2DC; border-radius: 8px; padding: 9px 14px; font: 500 12px Inter">+ novo projeto</button>
+  </div>
+
+  <div style="display: flex; gap: 6px; flex-wrap: wrap">
+    <span style="font: 500 11px Inter; color: #090D12; background: {{accent}}; border-radius: 14px; padding: 5px 12px">Todos · 8</span>
+    <span style="font: 500 11px Inter; color: #A8B6C2; border: 1px solid #26323F; border-radius: 14px; padding: 5px 12px">Recentes</span>
+    <span style="font: 500 11px Inter; color: #A8B6C2; border: 1px solid #26323F; border-radius: 14px; padding: 5px 12px">Com Docker</span>
+    <span style="font: 500 11px Inter; color: #A8B6C2; border: 1px solid #26323F; border-radius: 14px; padding: 5px 12px">Com nota no Vault</span>
+    <span style="font: 500 11px Inter; color: #A8B6C2; border: 1px solid #26323F; border-radius: 14px; padding: 5px 12px">Pesquisa</span>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 18px; background: #0C1218; border: 1px solid #1C2631; border-radius: 12px; padding: 14px 18px; flex-wrap: wrap">
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <span style="font: 600 10px 'JetBrains Mono', monospace; letter-spacing: 0.16em; color: #8A9AA9">ESTA SEMANA</span>
+      <span style="font: 600 22px 'Space Grotesk', sans-serif; color: #F1F6F9">12h12</span>
+    </div>
+    <div style="flex: 1; min-width: 300px; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #1C2631">
+        <div style="width: 50%; background: {{accent}}"></div><div style="width: 25%; background: #8B9CFF"></div><div style="width: 19%; background: #F5B547"></div><div style="width: 6%; background: #4A5A6A"></div>
+      </div>
+      <div style="display: flex; gap: 16px; flex-wrap: wrap; font: 400 11px 'JetBrains Mono', monospace; color: #A8B6C2">
+        <span><span style="color: {{accent}}">■</span> sgo 6h10</span><span><span style="color: #8B9CFF">■</span> crivo 3h05</span><span><span style="color: #F5B547">■</span> leplo-perturb 2h17</span><span><span style="color: #4A5A6A">■</span> outros 0h40</span>
+      </div>
+    </div>
+    <button style="background: transparent; border: 1px solid #26323F; color: #C5D2DC; border-radius: 8px; padding: 7px 12px; font: 500 11px Inter">ver relatório</button>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 10px; margin-bottom: -8px">
+    <span style="font: 600 10px 'JetBrains Mono', monospace; letter-spacing: 0.18em; color: #8A9AA9">FIXADOS</span>
+    <span style="font-size: 11px; color: #56677A">projetos atuais · sempre no topo da home</span>
+    <div style="flex: 1; height: 1px; background: #1C2631"></div>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px">
+    <sc-for list="{{pinned}}" as="p" hint-placeholder-count="3">
+      <a href="Main.dc.html" class="card" style="text-decoration: none; color: #DCE6EE; background: #0C1218; border: 1px solid #1C2631; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <span style="width: 34px; height: 34px; border-radius: 8px; background: #131B24; border: 1px solid #26323F; display: flex; align-items: center; justify-content: center; font: 700 13px 'Space Grotesk', sans-serif; color: {{accent}}">{{p.initial}}</span>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="font: 600 14px 'JetBrains Mono', monospace">{{p.name}}</span>
+            <span style="font-size: 11px; color: #6F8090">{{p.desc}}</span>
+          </div>
+          <span style="font: 400 10px 'JetBrains Mono', monospace; color: #6F8090">{{p.when}}</span>
+          <span title="Fixado" aria-label="Fixado" style="color: {{accent}}; display: flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="{{accent}}" stroke="{{accent}}" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 3v2H6v-2l4-3z"/><path d="M12 14v7" fill="none"/></svg></span>
+        </div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap">
+          <sc-for list="{{p.tags}}" as="t" hint-placeholder-count="2">
+            <span style="font: 500 10px 'JetBrains Mono', monospace; color: #A8B6C2; border: 1px solid #26323F; border-radius: 4px; padding: 2px 6px">{{t}}</span>
+          </sc-for>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding-top: 10px; border-top: 1px solid #151D26; font: 400 11px 'JetBrains Mono', monospace; color: #8A9AA9">
+          <span>⎇ {{p.branch}}</span>
+          <span style="color: #C5D2DC">◷ {{p.week}}</span>
+          <sc-if value="{{p.docker}}" hint-placeholder-val="{{true}}"><span style="display: flex; align-items: center; gap: 5px"><span style="width: 6px; height: 6px; border-radius: 3px; background: {{p.dockerDot}}"></span>docker</span></sc-if>
+          <sc-if value="{{p.vault}}" hint-placeholder-val="{{true}}"><span style="color: {{accent}}">◆ vault</span></sc-if>
+          <div style="flex: 1"></div>
+          <span style="color: #C5D2DC">abrir →</span>
+        </div>
+      </a>
+    </sc-for>
+  </div>
+  <div style="display: flex; align-items: center; gap: 10px; margin-bottom: -8px">
+    <span style="font: 600 10px 'JetBrains Mono', monospace; letter-spacing: 0.18em; color: #8A9AA9">TODOS</span>
+    <span style="font-size: 11px; color: #56677A">5 projetos</span>
+    <div style="flex: 1; height: 1px; background: #1C2631"></div>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px">
+    <sc-for list="{{others}}" as="p" hint-placeholder-count="5">
+      <a href="Main.dc.html" class="card" style="text-decoration: none; color: #DCE6EE; background: #0C1218; border: 1px solid #1C2631; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <span style="width: 34px; height: 34px; border-radius: 8px; background: #131B24; border: 1px solid #26323F; display: flex; align-items: center; justify-content: center; font: 700 13px 'Space Grotesk', sans-serif; color: {{accent}}">{{p.initial}}</span>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="font: 600 14px 'JetBrains Mono', monospace">{{p.name}}</span>
+            <span style="font-size: 11px; color: #6F8090">{{p.desc}}</span>
+          </div>
+          <span style="font: 400 10px 'JetBrains Mono', monospace; color: #6F8090">{{p.when}}</span>
+          <span title="Fixar" aria-label="Fixar" style="color: #56677A; display: flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 3v2H6v-2l4-3z"/><path d="M12 14v7"/></svg></span>
+        </div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap">
+          <sc-for list="{{p.tags}}" as="t" hint-placeholder-count="2">
+            <span style="font: 500 10px 'JetBrains Mono', monospace; color: #A8B6C2; border: 1px solid #26323F; border-radius: 4px; padding: 2px 6px">{{t}}</span>
+          </sc-for>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding-top: 10px; border-top: 1px solid #151D26; font: 400 11px 'JetBrains Mono', monospace; color: #8A9AA9">
+          <span>⎇ {{p.branch}}</span>
+          <span style="color: #C5D2DC">◷ {{p.week}}</span>
+          <sc-if value="{{p.docker}}" hint-placeholder-val="{{true}}"><span style="display: flex; align-items: center; gap: 5px"><span style="width: 6px; height: 6px; border-radius: 3px; background: {{p.dockerDot}}"></span>docker</span></sc-if>
+          <sc-if value="{{p.vault}}" hint-placeholder-val="{{true}}"><span style="color: {{accent}}">◆ vault</span></sc-if>
+          <div style="flex: 1"></div>
+          <span style="color: #C5D2DC">abrir →</span>
+        </div>
+      </a>
+    </sc-for>
+  </div>
+</main>
+
+<footer style="height: 28px; display: flex; align-items: center; gap: 18px; padding: 0 16px; border-top: 1px solid #1C2631; background: #0B1016; font: 400 11px 'JetBrains Mono', monospace; color: #6F8090">
+  <span>clique num projeto para abrir em nova aba · terminal, Docker e Vault já filtrados</span>
+  <div style="flex: 1"></div>
+  <span>Docker Engine · WSL2</span>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#5EE1F0","options":["#5EE1F0","#8B9CFF","#4ADE80","#F5B547"]},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const up = '#4ADE80', down = '#56677A';
+    const W = { sgo: '6h10', crivo: '3h05', gaman: '0h40', 'leplo-perturb': '2h17' };
+    const P = (name, desc, tags, branch, when, docker, dockerDot, vault, pin) =>
+      ({ name, desc, tags, branch, when, docker, dockerDot, vault, pin: !!pin, week: W[name] || '—', initial: name.slice(0, 2).toUpperCase() });
+    const all = [
+        P('sgo', 'Sistema Grupo Peraltas', ['Django', 'Postgres'], 'feat/relatorio-pdf', 'agora', true, up, true, true),
+        P('crivo', 'Triagem WhatsApp e tarefas', ['Python', 'Fly.io'], 'main', 'ontem', true, down, true, true),
+        P('gaman', 'Gestão do judô', ['Django'], 'main', '3 dias', true, down, true),
+        P('leplo-perturb', 'Análise de perturbação EMG', ['Python', 'pacote'], 'dev', '1 sem', false, down, true, true),
+        P('nirspy', 'Pipeline fNIRS', ['Python', 'PyPI'], 'main', '2 sem', false, down, false),
+        P('posturography-toolkit', 'Análise de COP', ['Python'], 'main', '3 sem', false, down, true),
+        P('orcamento', 'Orçamentos em PDF', ['Django'], 'main', '1 mês', true, down, false),
+        P('grove', 'Locutor para Spotify', ['Android', 'Kotlin'], 'main', '1 mês', false, down, true)
+    ];
+    return {
+      accent: this.props.accent ?? '#5EE1F0',
+      pinned: all.filter((x) => x.pin),
+      others: all.filter((x) => !x.pin)
+    };
+  }
+}
+</script>
+</body>
+</html>

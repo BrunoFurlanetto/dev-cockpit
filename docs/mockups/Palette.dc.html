@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Paleta de comandos</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#090D12}
+a{color:#5EE1F0}a:hover{color:#A5F0F8}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; background: #090D12; color: #DCE6EE; font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: flex; flex-direction: column; opacity: 0.35">
+    <div style="height: 52px; border-bottom: 1px solid #1C2631; background: #0B1016"></div>
+    <div style="flex: 1; display: flex; gap: 14px; padding: 14px 14px 14px 70px">
+      <div style="flex: 1.55; background: #0C1218; border: 1px solid #1C2631; border-radius: 12px"></div>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 14px">
+        <div style="flex: 1.1; background: #0C1218; border: 1px solid #1C2631; border-radius: 12px"></div>
+        <div style="flex: 1; background: #0C1218; border: 1px solid #1C2631; border-radius: 12px"></div>
+      </div>
+    </div>
+  </div>
+  <div style="position: absolute; inset: 0; background: rgba(4,7,10,0.65)"></div>
+
+  <section role="dialog" aria-label="Paleta de comandos" style="position: absolute; left: 50%; top: 120px; transform: translateX(-50%); width: 640px; background: #0C1218; border: 1px solid #26323F; border-radius: 14px; overflow: hidden">
+    <label style="display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid #1C2631">
+      <span style="font: 500 16px 'JetBrains Mono', monospace; color: {{accent}}">&gt;</span>
+      <input defaultValue="mig" aria-label="Buscar comando, projeto ou nota" style="flex: 1; background: transparent; border: 0; outline: 0; color: #F1F6F9; font: 400 16px 'JetBrains Mono', monospace">
+      <span style="font: 500 10px 'JetBrains Mono', monospace; color: #6F8090; border: 1px solid #26323F; border-radius: 4px; padding: 2px 6px">esc</span>
+    </label>
+    <div style="padding: 8px; display: flex; flex-direction: column; gap: 2px">
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+        <div style="font: 600 10px 'JetBrains Mono', monospace; letter-spacing: 0.16em; color: #6F8090; padding: 10px 10px 4px">{{g.title}}</div>
+        <sc-for list="{{g.items}}" as="it" hint-placeholder-count="2">
+          <a href="Main.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 8px; text-decoration: none; color: #DCE6EE; background: {{it.bg}}; border-left: 2px solid {{it.line}}">
+            <span style="width: 22px; height: 22px; border-radius: 6px; background: #131B24; border: 1px solid #26323F; display: flex; align-items: center; justify-content: center; font: 600 10px 'JetBrains Mono', monospace; color: {{accent}}">{{it.icon}}</span>
+            <span style="flex: 1; font-size: 13px">{{it.label}}</span>
+            <span style="font: 400 11px 'JetBrains Mono', monospace; color: #6F8090">{{it.meta}}</span>
+          </a>
+        </sc-for>
+      </sc-for>
+    </div>
+    <div style="display: flex; gap: 16px; padding: 10px 18px; border-top: 1px solid #1C2631; background: #0F151C; font: 400 11px 'JetBrains Mono', monospace; color: #56677A">
+      <span>↑↓ navegar</span><span>enter executar</span><span>@ projetos</span><span># notas</span><span>&gt; comandos</span>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#5EE1F0","options":["#5EE1F0","#8B9CFF","#4ADE80","#F5B547"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#5EE1F0';
+    const it = (icon, label, meta, active) => ({ icon, label, meta, bg: active ? '#131B24' : 'transparent', line: active ? accent : 'transparent' });
+    return {
+      accent,
+      groups: [
+        { title: 'COMANDOS · SGO', items: [it('▶', 'migrate', 'python manage.py migrate', true), it('▶', 'makemigrations', 'python manage.py makemigrations', false)] },
+        { title: 'NOTAS', items: [it('#', 'Migração do banco para o Neon', 'Planejamentos', false)] },
+        { title: 'AÇÕES', items: [it('⎇', 'Abrir revisão do git', 'Ctrl Shift G', false), it('◎', 'Abrir janela do browser', 'Ctrl Shift B', false), it('+', 'Nova sessão do Claude', 'Ctrl Shift N', false)] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

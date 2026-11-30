@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Implementar com Claude</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#090D12}
+a{color:#5EE1F0}a:hover{color:#A5F0F8}
+textarea:focus{outline:none;border-color:#2F5A66}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; background: #090D12; color: #DCE6EE; font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: flex; flex-direction: column; opacity: 0.35">
+    <div style="height: 52px; border-bottom: 1px solid #1C2631; background: #0B1016"></div>
+    <div style="flex: 1; display: flex; gap: 14px; padding: 14px 14px 14px 70px">
+      <div style="flex: 1.55; background: #0C1218; border: 1px solid #1C2631; border-radius: 12px"></div>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 14px">
+        <div style="flex: 1.1; background: #0C1218; border: 1px solid #1C2631; border-radius: 12px"></div>
+        <div style="flex: 1; background: #0C1218; border: 1px solid #1C2631; border-radius: 12px"></div>
+      </div>
+    </div>
+  </div>
+  <div style="position: absolute; inset: 0; background: rgba(4,7,10,0.72)"></div>
+
+  <section role="dialog" aria-label="Implementar com Claude" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 820px; background: #0C1218; border: 1px solid #26323F; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden">
+    <div style="display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #1C2631">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <span style="font: 600 18px 'Space Grotesk', sans-serif; color: #F1F6F9">Implementar com Claude</span>
+        <span style="font: 400 11px 'JetBrains Mono', monospace; color: #6F8090">origem: <span style="color: {{accent}}">Planejamentos/SGO — Relatórios.md</span></span>
+      </div>
+      <div style="flex: 1"></div>
+      <a href="Main.dc.html" aria-label="Fechar" style="color: #8A9AA9; text-decoration: none; font-size: 16px; padding: 4px 8px">✕</a>
+    </div>
+
+    <div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 16px">
+      <div style="display: flex; gap: 24px; flex-wrap: wrap">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <span style="font: 600 10px 'JetBrains Mono', monospace; letter-spacing: 0.14em; color: #8A9AA9">PROJETO</span>
+          <span style="display: flex; align-items: center; gap: 8px; background: #090D12; border: 1px solid #26323F; border-radius: 6px; padding: 6px 10px; font: 500 12px 'JetBrains Mono', monospace">sgo <span style="color: #6F8090">▾</span></span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <span style="font: 600 10px 'JetBrains Mono', monospace; letter-spacing: 0.14em; color: #8A9AA9">SESSÃO</span>
+          <div style="display: flex; border: 1px solid #26323F; border-radius: 6px; overflow: hidden">
+            <button style="background: #131B24; color: #DCE6EE; border: 0; border-right: 1px solid #26323F; padding: 6px 12px; font: 500 12px Inter">Nova sessão</button>
+            <button style="background: transparent; color: #8A9AA9; border: 0; padding: 6px 12px; font: 500 12px Inter">claude · sgo (atual)</button>
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <span style="font: 600 10px 'JetBrains Mono', monospace; letter-spacing: 0.14em; color: #8A9AA9">MODO</span>
+          <div style="display: flex; border: 1px solid #26323F; border-radius: 6px; overflow: hidden">
+            <button style="background: #131B24; color: #DCE6EE; border: 0; border-right: 1px solid #26323F; padding: 6px 12px; font: 500 12px Inter">Planejar antes</button>
+            <button style="background: transparent; color: #8A9AA9; border: 0; padding: 6px 12px; font: 500 12px Inter">Implementar direto</button>
+          </div>
+        </div>
+      </div>
+
+      <label style="display: flex; flex-direction: column; gap: 6px">
+        <span style="display: flex; align-items: center; gap: 8px; font: 600 10px 'JetBrains Mono', monospace; letter-spacing: 0.14em; color: #8A9AA9">PROMPT <span style="letter-spacing: 0; font-weight: 400; color: #56677A">gerado a partir da nota · edite à vontade</span></span>
+        <textarea rows="12" defaultValue="Implemente a tarefa pendente do planejamento [[SGO — Relatórios]]:&#10;&#10;- Adicionar o logo do cliente no cabeçalho do PDF exportado pela view exportar_pdf.&#10;&#10;Contexto da nota:&#10;- O relatório deve respeitar os mesmos filtros da tela.&#10;- O logo fica em static/img/ e pode mudar por cliente.&#10;&#10;Ao terminar, rode os testes de reservas e marque a tarefa como concluída na nota." style="width: 100%; box-sizing: border-box; resize: vertical; background: #090D12; color: #DCE6EE; border: 1px solid #26323F; border-radius: 8px; padding: 12px 14px; font: 400 12.5px/1.65 'JetBrains Mono', monospace"></textarea>
+      </label>
+
+      <div style="display: flex; gap: 20px; flex-wrap: wrap; color: #A8B6C2; font-size: 12px">
+        <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: #5EE1F0">Anexar a nota completa como contexto</label>
+        <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: #5EE1F0">Marcar tarefas na nota ao concluir</label>
+        <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" style="accent-color: #5EE1F0">Abrir revisão do git no final</label>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid #1C2631; background: #0F151C">
+      <span style="font: 400 11px 'JetBrains Mono', monospace; color: #56677A">Ctrl+Enter envia · o prompt fica salvo no histórico da nota</span>
+      <div style="flex: 1"></div>
+      <a href="Main.dc.html" style="color: #C5D2DC; text-decoration: none; border: 1px solid #26323F; border-radius: 8px; padding: 8px 14px; font: 500 12px Inter">Cancelar</a>
+      <a href="Main.dc.html" style="color: #090D12; background: {{accent}}; text-decoration: none; border-radius: 8px; padding: 8px 16px; font: 600 12px Inter">Enviar para o Claude</a>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#5EE1F0","options":["#5EE1F0","#8B9CFF","#4ADE80","#F5B547"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#5EE1F0' };
+  }
+}
+</script>
+</body>
+</html>

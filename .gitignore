@@ -1,0 +1,9 @@
+node_modules/
+out/
+dist/
+*.log
+.env
+.env.*
+.env.agents
+.claude/settings.local.json
+*.tsbuildinfo

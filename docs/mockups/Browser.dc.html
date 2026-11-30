@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Dev Cockpit — Browser</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#090D12}
+a{color:#5EE1F0}a:hover{color:#A5F0F8}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; background: #090D12; color: #DCE6EE; font-family: Inter, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; border: 1px solid #1C2631; overflow: hidden">
+
+  <header style="height: 40px; display: flex; align-items: center; gap: 14px; padding: 0 0 0 14px; background: #0B1016; border-bottom: 1px solid #1C2631">
+    <div style="width: 20px; height: 20px; border: 1.5px solid {{accent}}; border-radius: 5px; display: flex; align-items: center; justify-content: center">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="{{accent}}" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>
+    </div>
+    <span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; letter-spacing: 0.14em; font-size: 12px">DEV<span style="color: {{accent}}">//</span>COCKPIT <span style="color: #6F8090; font-weight: 500">· BROWSER</span></span>
+    <nav style="display: flex; gap: 2px; margin-left: 10px; align-self: flex-end" aria-label="Abas">
+      <div style="display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: #0F151C; border: 1px solid #1C2631; border-bottom: 1px solid #0F151C; border-top: 1px solid {{accent}}; border-radius: 8px 8px 0 0; font-size: 12px; color: #DCE6EE; margin-bottom: -1px"><span style="width: 6px; height: 6px; border-radius: 3px; background: #4ADE80"></span>Relatório de reservas<span style="color: #56677A">×</span></div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 8px 14px; font-size: 12px; color: #8A9AA9">Django admin<span style="color: #56677A">×</span></div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 8px 14px; font-size: 12px; color: #8A9AA9">docs.djangoproject.com<span style="color: #56677A">×</span></div>
+      <button aria-label="Nova aba" style="background: transparent; border: 0; color: #8A9AA9; font-size: 16px; padding: 4px 10px">+</button>
+    </nav>
+    <div style="flex: 1"></div>
+    <a href="Main.dc.html" style="font: 500 11px 'JetBrains Mono', monospace; color: #8A9AA9; text-decoration: none; border: 1px solid #26323F; border-radius: 6px; padding: 4px 10px">← cockpit</a>
+    <div style="display: flex; height: 40px">
+      <button aria-label="Minimizar" style="width: 46px; background: transparent; border: 0; color: #8A9AA9">—</button>
+      <button aria-label="Maximizar" style="width: 46px; background: transparent; border: 0; color: #8A9AA9">▢</button>
+      <button aria-label="Fechar" style="width: 46px; background: transparent; border: 0; color: #8A9AA9">✕</button>
+    </div>
+  </header>
+
+  <div style="height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: #0F151C; border-bottom: 1px solid #1C2631">
+    <button aria-label="Voltar" style="width: 30px; height: 30px; border-radius: 6px; background: transparent; border: 1px solid #1C2631; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A9AA9" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <button aria-label="Avançar" style="width: 30px; height: 30px; border-radius: 6px; background: transparent; border: 1px solid #1C2631; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#56677A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <button aria-label="Recarregar" style="width: 30px; height: 30px; border-radius: 6px; background: transparent; border: 1px solid #1C2631; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A9AA9" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/></svg></button>
+    <div style="flex: 1; display: flex; align-items: center; gap: 10px; background: #090D12; border: 1px solid #26323F; border-radius: 8px; padding: 7px 12px; font: 400 12px 'JetBrains Mono', monospace; color: #C5D2DC; margin: 0 6px">
+      <span style="width: 6px; height: 6px; border-radius: 3px; background: #4ADE80"></span>
+      <span><span style="color: #6F8090">http://</span>localhost:8000<span style="color: #8A9AA9">/reservas/relatorio</span></span>
+      <div style="flex: 1"></div>
+      <span style="font-size: 10px; color: #6F8090; border: 1px solid #26323F; border-radius: 4px; padding: 1px 6px">sgo-web</span>
+    </div>
+    <span style="font: 500 11px 'JetBrains Mono', monospace; color: #8A9AA9; border: 1px solid #26323F; border-radius: 6px; padding: 6px 10px">perfil: cockpit</span>
+    <button style="background: #131B24; border: 1px solid #26323F; color: #DCE6EE; border-radius: 6px; padding: 6px 10px; font: 500 11px 'JetBrains Mono', monospace">DevTools</button>
+    <button style="background: transparent; border: 1px solid #26323F; color: #C5D2DC; border-radius: 6px; padding: 6px 10px; font: 500 11px Inter">abrir no Chrome ↗</button>
+  </div>
+
+  <div style="flex: 1; min-height: 0; background: #F3F5F8; color: #1B2430; display: flex; flex-direction: column">
+    <div style="height: 48px; background: #1B2430; color: #E8EEF3; display: flex; align-items: center; gap: 26px; padding: 0 28px; font: 600 14px Inter">SGO<span style="font-weight: 400; color: #A9B6C2; font-size: 13px">Reservas</span><span style="font-weight: 400; color: #A9B6C2; font-size: 13px">Clientes</span><span style="font-weight: 400; color: #A9B6C2; font-size: 13px">Relatórios</span></div>
+    <div style="padding: 24px 28px; display: flex; flex-direction: column; gap: 16px">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span style="font: 600 22px Inter">Relatório de reservas</span>
+        <div style="flex: 1"></div>
+        <button style="background: #FFFFFF; color: #1B2430; border: 1px solid #D5DCE3; border-radius: 6px; padding: 8px 14px; font: 500 12px Inter">Filtrar</button>
+        <button style="background: #1B2430; color: #FFFFFF; border: 0; border-radius: 6px; padding: 8px 16px; font: 600 12px Inter; outline: 2px solid {{accent}}; outline-offset: 3px">Exportar PDF</button>
+      </div>
+      <div style="display: flex; gap: 8px">
+        <span style="font-size: 12px; background: #FFFFFF; border: 1px solid #D5DCE3; border-radius: 14px; padding: 4px 12px">Período: [MÊS]</span>
+        <span style="font-size: 12px; background: #FFFFFF; border: 1px solid #D5DCE3; border-radius: 14px; padding: 4px 12px">Status: confirmadas</span>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #D5DCE3; border-radius: 10px; font-size: 13px">
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 11px 18px; color: #4A5868; font-weight: 600; border-bottom: 1px solid #E3E8ED"><span>Reserva</span><span>Cliente</span><span>Data</span><span>Status</span></div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 11px 18px; border-bottom: 1px solid #EEF1F4"><span>[Nº]</span><span>[CLIENTE]</span><span>[DATA]</span><span>Confirmada</span></div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 11px 18px; border-bottom: 1px solid #EEF1F4"><span>[Nº]</span><span>[CLIENTE]</span><span>[DATA]</span><span>Confirmada</span></div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 11px 18px"><span>[Nº]</span><span>[CLIENTE]</span><span>[DATA]</span><span>Confirmada</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="height: 150px; background: #0C1218; border-top: 1px solid #1C2631; display: flex; flex-direction: column">
+    <div style="height: 32px; display: flex; align-items: center; gap: 16px; padding: 0 14px; border-bottom: 1px solid #1C2631; font: 500 11px 'JetBrains Mono', monospace; color: #8A9AA9">
+      <span style="color: #DCE6EE; border-bottom: 1px solid {{accent}}; padding: 8px 0">Network</span><span>Console</span><span>Elements</span>
+      <div style="flex: 1"></div><span style="color: #6F8090">3 requisições · 418 ms</span>
+    </div>
+    <div style="padding: 8px 14px; font: 400 11.5px/1.9 'JetBrains Mono', monospace; color: #8A9AA9">
+      <div><span style="color: #4ADE80">200</span>  GET   /reservas/relatorio            <span style="color: #6F8090">document · 96 ms</span></div>
+      <div><span style="color: #4ADE80">200</span>  GET   /static/css/app.css            <span style="color: #6F8090">stylesheet · 12 ms</span></div>
+      <div><span style="color: #4ADE80">200</span>  GET   /reservas/exportar?mes=…       <span style="color: #6F8090">application/pdf · 310 ms</span></div>
+    </div>
+  </div>
+
+  <footer style="height: 26px; display: flex; align-items: center; gap: 18px; padding: 0 14px; border-top: 1px solid #1C2631; background: #0B1016; font: 400 11px 'JetBrains Mono', monospace; color: #6F8090">
+    <span style="display: flex; align-items: center; gap: 6px"><span style="width: 6px; height: 6px; border-radius: 3px; background: {{accent}}"></span>controle do Claude Code: ativo (MCP)</span>
+    <div style="flex: 1"></div>
+    <span>janela 2 de 2 · cockpit</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#5EE1F0","options":["#5EE1F0","#8B9CFF","#4ADE80","#F5B547"]},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#5EE1F0' };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,178 @@
+import { useEffect, useRef } from 'react'
+import { Terminal, type ITheme } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { SearchAddon } from '@xterm/addon-search'
+import type { PtyCreated, SessionKind } from '@shared/ipc'
+import { attachSession, ensureTerminalBus } from '../terminalBus'
+
+interface Props {
+  projectId: string
+  kind: SessionKind
+  visible: boolean
+  accent: string
+  onCreated: (info: PtyCreated) => void
+  onExit: (exitCode: number) => void
+  onError: (message: string) => void
+}
+
+function themeFor(accent: string): ITheme {
+  return {
+    background: '#0C1218',
+    foreground: '#C5D2DC',
+    cursor: accent,
+    cursorAccent: '#0C1218',
+    selectionBackground: accent + '40',
+    black: '#131B24',
+    red: '#F87171',
+    green: '#4ADE80',
+    yellow: '#F5B547',
+    blue: '#8B9CFF',
+    magenta: '#D69CFF',
+    cyan: '#5EE1F0',
+    white: '#C5D2DC',
+    brightBlack: '#56677A',
+    brightRed: '#FCA5A5',
+    brightGreen: '#86EFAC',
+    brightYellow: '#FACC7A',
+    brightBlue: '#B4BFFF',
+    brightMagenta: '#E5C2FF',
+    brightCyan: '#A5F0F8',
+    brightWhite: '#F1F6F9'
+  }
+}
+
+export function TerminalPane({ projectId, kind, visible, accent, onCreated, onExit, onError }: Props): React.JSX.Element {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const termRef = useRef<Terminal | null>(null)
+  const fitRef = useRef<FitAddon | null>(null)
+  const ptyIdRef = useRef<string | null>(null)
+  // Callbacks mais recentes, sem recriar o terminal.
+  const cbRef = useRef({ onCreated, onExit, onError })
+  cbRef.current = { onCreated, onExit, onError }
+
+  // Cria o terminal e o pty uma única vez por sessão.
+  useEffect(() => {
+    const host = hostRef.current!
+    ensureTerminalBus()
+
+    const term = new Terminal({
+      // JetBrains Mono embutida; Nerd Fonts instaladas entram como fallback para os glifos de prompts (oh-my-posh, starship).
+      fontFamily:
+        "'JetBrains Mono', 'Symbols Nerd Font Mono', 'CaskaydiaMono Nerd Font Mono', 'CaskaydiaMono Nerd Font', 'CaskaydiaCove Nerd Font Mono', 'JetBrainsMono Nerd Font Mono', 'MesloLGS Nerd Font Mono', 'MesloLGS NF', 'Hack Nerd Font Mono', 'FiraCode Nerd Font Mono', ui-monospace, monospace",
+      fontSize: 13,
+      lineHeight: 1.35,
+      cursorBlink: true,
+      cursorStyle: 'bar',
+      allowProposedApi: true,
+      scrollback: 10_000,
+      theme: themeFor(accent)
+    })
+    const fit = new FitAddon()
+    term.loadAddon(fit)
+    term.loadAddon(new WebLinksAddon((_e, uri) => window.cockpit.shell.openExternal(uri)))
+    term.loadAddon(new SearchAddon())
+    term.open(host)
+    termRef.current = term
+    fitRef.current = fit
+
+    // Ctrl+C copia quando há seleção; Ctrl+V cola (deixa o navegador disparar o evento paste).
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown') return true
+      const key = e.key.toLowerCase()
+      if (e.ctrlKey && !e.altKey && key === 'c' && (e.shiftKey || term.hasSelection())) {
+        const sel = term.getSelection()
+        if (sel) void navigator.clipboard.writeText(sel)
+        term.clearSelection()
+        return false
+      }
+      if (e.ctrlKey && !e.altKey && key === 'v') return false
+      return true
+    })
+
+    const safeFit = (): void => {
+      if (host.offsetWidth > 0 && host.offsetHeight > 0) {
+        try {
+          fit.fit()
+        } catch {
+          /* ainda sem dimensões */
+        }
+      }
+    }
+    safeFit()
+
+    let disposed = false
+    let detach: (() => void) | null = null
+
+    window.cockpit.pty
+      .create({ projectId, kind, cols: term.cols, rows: term.rows })
+      .then((info) => {
+        if (disposed) {
+          window.cockpit.pty.kill(info.id)
+          return
+        }
+        ptyIdRef.current = info.id
+        detach = attachSession(
+          info.id,
+          (data) => term.write(data),
+          (code) => {
+            term.write(`\r\n\x1b[38;2;86;103;122m[processo encerrado · código ${code}]\x1b[0m\r\n`)
+            ptyIdRef.current = null
+            cbRef.current.onExit(code)
+          }
+        )
+        term.onData((data) => {
+          if (ptyIdRef.current) window.cockpit.pty.write(ptyIdRef.current, data)
+        })
+        term.onResize(({ cols, rows }) => {
+          if (ptyIdRef.current) window.cockpit.pty.resize(ptyIdRef.current, cols, rows)
+        })
+        // Garante que o pty tenha o tamanho final (o painel pode ter mudado no meio).
+        safeFit()
+        window.cockpit.pty.resize(info.id, term.cols, term.rows)
+        cbRef.current.onCreated(info)
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err)
+        term.write(`\x1b[31mNão foi possível iniciar o terminal: ${msg}\x1b[0m\r\n`)
+        cbRef.current.onError(msg)
+      })
+
+    const ro = new ResizeObserver(() => safeFit())
+    ro.observe(host)
+
+    return () => {
+      disposed = true
+      ro.disconnect()
+      detach?.()
+      if (ptyIdRef.current) window.cockpit.pty.kill(ptyIdRef.current)
+      ptyIdRef.current = null
+      term.dispose()
+      termRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Ao ficar visível: reajusta e foca.
+  useEffect(() => {
+    if (!visible) return
+    const raf = requestAnimationFrame(() => {
+      const host = hostRef.current
+      if (host && host.offsetWidth > 0) {
+        try {
+          fitRef.current?.fit()
+        } catch {
+          /* ignore */
+        }
+      }
+      termRef.current?.focus()
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [visible])
+
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = themeFor(accent)
+  }, [accent])
+
+  return <div className="terminal-host" ref={hostRef} hidden={!visible} />
+}

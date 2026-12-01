@@ -8,7 +8,10 @@ import type {
   ProjectInfo,
   SavedSession,
   SavedTerminal,
-  TimeSummary
+  TimeSummary,
+  VaultChange,
+  VaultIndex,
+  VaultSummary
 } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
 import { Setup } from './components/Setup'
@@ -48,6 +51,22 @@ export function App(): React.JSX.Element {
   const [time, setTime] = useState<TimeSummary>({ today: {}, week: {} })
   const [toast, setToast] = useState<string | null>(null)
   const [docker, setDocker] = useState<DockerSummary | null>(null)
+  const [vaultIndex, setVaultIndex] = useState<VaultIndex | null>(null)
+  const [vaultSummary, setVaultSummary] = useState<VaultSummary | null>(null)
+  const [vaultChange, setVaultChange] = useState<VaultChange | null>(null)
+
+  useEffect(() => {
+    const load = (): void => {
+      void window.cockpit.vault.index().then(setVaultIndex)
+      void window.cockpit.vault.summary().then(setVaultSummary)
+    }
+    load()
+    return window.cockpit.vault.onChanged((c) => {
+      setVaultChange(c)
+      setVaultSummary(c.summary)
+      void window.cockpit.vault.index().then(setVaultIndex)
+    })
+  }, [])
 
   useEffect(() => {
     void window.cockpit.docker.summary().then(setDocker)
@@ -309,14 +328,40 @@ export function App(): React.JSX.Element {
         }
       })
     }
-    paletteItems.push({
-      id: 'note:soon',
-      group: 'note',
-      label: 'As notas do vault chegam na Etapa 5',
-      icon: '#',
-      disabled: true,
-      run: () => undefined
-    })
+    if (!vaultIndex) {
+      paletteItems.push({
+        id: 'note:none',
+        group: 'note',
+        label: 'Configure a pasta do vault para buscar notas',
+        icon: '#',
+        disabled: true,
+        run: () => undefined
+      })
+    } else if (!ap) {
+      paletteItems.push({
+        id: 'note:no-project',
+        group: 'note',
+        label: 'Abra um projeto para ver notas do vault',
+        icon: '#',
+        disabled: true,
+        run: () => undefined
+      })
+    } else {
+      // Mais recentes primeiro (a lista vazia da paleta mostra as do topo).
+      const notes = [...vaultIndex.notes].sort((a, b) => b.mtime - a.mtime)
+      for (const n of notes) {
+        const folder = n.path.includes('/') ? n.path.slice(0, n.path.lastIndexOf('/')) : ''
+        paletteItems.push({
+          id: `note:${n.path}`,
+          group: 'note',
+          label: n.title,
+          keywords: `${folder} ${n.tags.join(' ')}`,
+          icon: '#',
+          meta: folder || undefined,
+          run: () => sendRequest(ap.id, { type: 'note', path: n.path })
+        })
+      }
+    }
     const action = (id: string, label: string, run: () => void, shortcut?: string, keywords?: string): void => {
       paletteItems.push({ id: `action:${id}`, group: 'action', label, run, shortcut, keywords, icon: '*' })
     }
@@ -384,6 +429,7 @@ export function App(): React.JSX.Element {
                 lastOpened={lastOpened}
                 week={time.week}
                 docker={docker}
+                vault={vaultSummary}
                 active={!showSetup && active === 'home'}
                 onOpen={openProject}
                 onTogglePin={togglePin}
@@ -405,6 +451,9 @@ export function App(): React.JSX.Element {
                   onSessionsChange={(list, current) => onSessionsChange(p.id, list, current)}
                   onLayoutSaved={() => setSavedLayouts((s) => (s.has(p.id) ? s : new Set(s).add(p.id)))}
                   request={requests[p.id]}
+                  vaultIndex={vaultIndex}
+                  vaultChange={vaultChange}
+                  onOpenSettings={() => setSettingsOpen(true)}
                   onCommandsChange={(commands, running) => onCommandsChange(p.id, commands, running)}
                 />
               </div>
@@ -435,6 +484,7 @@ export function App(): React.JSX.Element {
             <span>{activeProject.path}</span>
             <span className="spacer" />
             <EngineLabel docker={docker} />
+            {vaultSummary?.name && <span>vault: {vaultSummary.name}</span>}
             <span>{savedLayouts.has(activeProject.id) ? `layout salvo: ${activeProject.name}` : 'layout padrão'}</span>
           </>
         ) : (

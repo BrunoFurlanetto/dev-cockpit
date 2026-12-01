@@ -6,6 +6,7 @@ export type ProjectRequest =
   | { nonce: number; type: 'claude' }
   | { nonce: number; type: 'shell' }
   | { nonce: number; type: 'togglePanels' }
+  | { nonce: number; type: 'note'; path: string }
 
 /** Pedido sem o nonce (distribui o Omit sobre cada variante da união). */
 export type ProjectRequestBody = ProjectRequest extends infer R ? (R extends unknown ? Omit<R, 'nonce'> : never) : never

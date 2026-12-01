@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { DockerSummary, ProjectInfo, TimeMap } from '@shared/ipc'
+import type { DockerSummary, ProjectInfo, TimeMap, VaultSummary } from '@shared/ipc'
 import { formatDuration, normalize, relativeTime } from '../format'
 import { PinIcon, SearchIcon } from './Icons'
 
@@ -11,6 +11,7 @@ interface Props {
   lastOpened: Record<string, number>
   week: TimeMap
   docker: DockerSummary | null
+  vault: VaultSummary | null
   active: boolean
   onOpen: (p: ProjectInfo) => void
   onTogglePin: (p: ProjectInfo) => void
@@ -22,7 +23,7 @@ const RECENT_DAYS = 14
 const WEEK_COLORS = ['var(--accent)', '#8B9CFF', '#F5B547']
 const OTHERS_COLOR = '#4A5A6A'
 
-type Filter = { type: 'all' } | { type: 'recent' } | { type: 'docker' } | { type: 'tag'; tag: string }
+type Filter = { type: 'all' } | { type: 'recent' } | { type: 'docker' } | { type: 'vault' } | { type: 'tag'; tag: string }
 
 function WeekSummary({ week }: { week: TimeMap }): React.JSX.Element {
   const entries = Object.entries(week)
@@ -76,11 +77,12 @@ interface CardProps {
   weekSeconds?: number
   /** null = projeto sem Docker; true/false = algum container rodando. */
   dockerRunning: boolean | null
+  vaultNotes: number
   onOpen: () => void
   onTogglePin: () => void
 }
 
-function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunning, onOpen, onTogglePin }: CardProps): React.JSX.Element {
+function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunning, vaultNotes, onOpen, onTogglePin }: CardProps): React.JSX.Element {
   return (
     <div
       className="card"
@@ -137,6 +139,11 @@ function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunni
             docker
           </span>
         )}
+        {vaultNotes > 0 && (
+          <span className="vault-cell" title={`${vaultNotes} ${vaultNotes === 1 ? 'nota ligada' : 'notas ligadas'} no vault`}>
+            ◆ vault
+          </span>
+        )}
         <span className={`open ${isOpen ? 'open-tab' : ''}`}>{isOpen ? 'aberto →' : 'abrir →'}</span>
       </div>
     </div>
@@ -144,7 +151,8 @@ function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunni
 }
 
 export function Home(props: Props): React.JSX.Element {
-  const { projectsDir, projects, openIds, pinned, lastOpened, week, docker, active, onOpen, onTogglePin, onSettings, onRefresh } = props
+  const { projectsDir, projects, openIds, pinned, lastOpened, week, docker, vault, active, onOpen, onTogglePin, onSettings, onRefresh } = props
+  const vaultCount = (p: ProjectInfo): number => vault?.projects[p.id] ?? 0
 
   /** Projeto "tem Docker": arquivo compose ou containers conhecidos. */
   const dockerOf = (p: ProjectInfo): boolean | null => {
@@ -171,6 +179,7 @@ export function Home(props: Props): React.JSX.Element {
       if (filter.type === 'tag' && !p.tags.includes(filter.tag)) return false
       if (filter.type === 'recent' && !((lastOpened[p.id] ?? 0) >= recentCutoff)) return false
       if (filter.type === 'docker' && dockerOf(p) === null) return false
+      if (filter.type === 'vault' && vaultCount(p) === 0) return false
       if (!q) return true
       return normalize(`${p.name} ${p.description} ${p.tags.join(' ')}`).includes(q)
     })
@@ -178,7 +187,7 @@ export function Home(props: Props): React.JSX.Element {
     return list
     // recentCutoff muda a cada render; o filtro só precisa recalcular quando os dados mudam.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, query, filter, lastOpened, docker])
+  }, [projects, query, filter, lastOpened, docker, vault])
 
   const pinnedSet = new Set(pinned)
   // Fixados: na ordem em que foram fixados.
@@ -199,6 +208,7 @@ export function Home(props: Props): React.JSX.Element {
           lastOpened={lastOpened[p.id]}
           weekSeconds={week[p.id]}
           dockerRunning={dockerOf(p)}
+          vaultNotes={vaultCount(p)}
           onOpen={() => onOpen(p)}
           onTogglePin={() => onTogglePin(p)}
         />
@@ -258,6 +268,15 @@ export function Home(props: Props): React.JSX.Element {
             >
               Com Docker
             </button>
+            {vault?.available && (
+              <button
+                className={`chip ${filter.type === 'vault' ? 'active' : ''}`}
+                onClick={() => setFilter(filter.type === 'vault' ? { type: 'all' } : { type: 'vault' })}
+                title="Projetos com notas ligadas no vault"
+              >
+                Com nota no Vault
+              </button>
+            )}
             {tags.filter((t) => t !== 'Docker').map((t) => (
               <button
                 key={t}

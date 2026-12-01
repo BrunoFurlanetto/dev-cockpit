@@ -169,6 +169,59 @@ export interface DockerLogLine {
 
 export type ContainerAction = 'start' | 'stop' | 'restart'
 
+// ---------- Etapa 5: Vault ----------
+
+export interface VaultNoteMeta {
+  /** Caminho relativo ao vault, com '/' e extensão .md. */
+  path: string
+  title: string
+  mtime: number
+  tags: string[]
+  /** Valor de `projeto:` no frontmatter, se houver. */
+  projeto: string | null
+}
+
+export interface VaultIndex {
+  /** Nome do vault (nome da pasta). */
+  name: string
+  notes: VaultNoteMeta[]
+}
+
+export interface VaultNote {
+  path: string
+  title: string
+  mtime: number
+  /** Markdown sem o bloco de frontmatter. */
+  body: string
+  frontmatter: Record<string, unknown>
+}
+
+export interface VaultSearchHit {
+  path: string
+  title: string
+  snippet: string
+}
+
+export interface VaultProjectNote {
+  path: string
+  title: string
+  mtime: number
+  reason: 'frontmatter' | 'mention'
+}
+
+export interface VaultSummary {
+  available: boolean
+  name: string | null
+  noteCount: number
+  /** Projeto → número de notas ligadas. */
+  projects: Record<string, number>
+}
+
+export interface VaultChange {
+  paths: string[]
+  summary: VaultSummary
+}
+
 export const IPC = {
   configGet: 'config:get',
   configSet: 'config:set',
@@ -207,7 +260,14 @@ export const IPC = {
   commandsList: 'commands:list',
   commandsAddCustom: 'commands:add-custom',
   commandsRemoveCustom: 'commands:remove-custom',
-  ptyUrl: 'pty:url'
+  ptyUrl: 'pty:url',
+  vaultIndex: 'vault:index',
+  vaultNote: 'vault:note',
+  vaultSearch: 'vault:search',
+  vaultProjectNotes: 'vault:project-notes',
+  vaultSummary: 'vault:summary',
+  vaultChanged: 'vault:changed',
+  vaultOpenObsidian: 'vault:open-obsidian'
 } as const
 
 export interface CockpitApi {
@@ -269,5 +329,14 @@ export interface CockpitApi {
     list(projectId: string): Promise<ProjectCommands>
     addCustom(projectId: string, label: string, command: string): Promise<ProjectCommands>
     removeCustom(projectId: string, id: CommandId): Promise<ProjectCommands>
+  }
+  vault: {
+    index(): Promise<VaultIndex | null>
+    note(path: string): Promise<VaultNote | null>
+    search(query: string): Promise<VaultSearchHit[]>
+    projectNotes(projectId: string): Promise<VaultProjectNote[]>
+    summary(): Promise<VaultSummary>
+    onChanged(cb: (change: VaultChange) => void): () => void
+    openInObsidian(path: string): void
   }
 }

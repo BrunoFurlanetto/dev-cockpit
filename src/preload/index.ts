@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type CockpitApi, type DockerLogLine, type DockerSummary, type PtyExit, type TimeSummary } from '@shared/ipc'
+import {
+  IPC,
+  type CockpitApi,
+  type DockerLogLine,
+  type DockerSummary,
+  type PtyExit,
+  type TimeSummary,
+  type VaultChange
+} from '@shared/ipc'
 
 function subscribe<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, ...args: unknown[]): void => cb(...(args as T))
@@ -67,6 +75,15 @@ const api: CockpitApi = {
     list: (id) => ipcRenderer.invoke(IPC.commandsList, id),
     addCustom: (id, label, command) => ipcRenderer.invoke(IPC.commandsAddCustom, id, label, command),
     removeCustom: (id, commandId) => ipcRenderer.invoke(IPC.commandsRemoveCustom, id, commandId)
+  },
+  vault: {
+    index: () => ipcRenderer.invoke(IPC.vaultIndex),
+    note: (path) => ipcRenderer.invoke(IPC.vaultNote, path),
+    search: (query) => ipcRenderer.invoke(IPC.vaultSearch, query),
+    projectNotes: (id) => ipcRenderer.invoke(IPC.vaultProjectNotes, id),
+    summary: () => ipcRenderer.invoke(IPC.vaultSummary),
+    onChanged: (cb) => subscribe<[VaultChange]>(IPC.vaultChanged, cb),
+    openInObsidian: (path) => ipcRenderer.send(IPC.vaultOpenObsidian, path)
   }
 }
 

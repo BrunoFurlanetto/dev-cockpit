@@ -16,6 +16,17 @@ import {
   unsubscribeLogs
 } from './docker'
 import { addCustomCommand, listCommands, removeCustomCommand, resolveCommand } from './commands'
+import {
+  getProjectNotes,
+  getVaultIndex,
+  getVaultSummary,
+  openInObsidian,
+  readNote,
+  searchVault,
+  setVaultProjects,
+  startVault,
+  stopVault
+} from './vault'
 import { killAll, killSession, resizeSession, shellName, spawnSession, writeSession } from './pty'
 import {
   clearSession,
@@ -135,7 +146,12 @@ function openExternalSafe(url: string): void {
 
 function registerIpc(): void {
   ipcMain.handle(IPC.configGet, () => (isConfigured() ? getConfig() : null))
-  ipcMain.handle(IPC.configSet, (_e, cfg: AppConfig) => setConfig(cfg))
+  ipcMain.handle(IPC.configSet, (_e, cfg: AppConfig) => {
+    const before = getConfig().vaultDir
+    const saved = setConfig(cfg)
+    if (saved.vaultDir !== before) void startVault(saved.vaultDir)
+    return saved
+  })
 
   ipcMain.handle(IPC.dialogPickFolder, async (e, title: string, defaultPath?: string) => {
     const win = BrowserWindow.fromWebContents(e.sender)
@@ -151,6 +167,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.projectsList, async () => {
     const list = await listProjects(getConfig().projectsDir)
     await setKnownProjects(list)
+    setVaultProjects(list)
     return list
   })
 
@@ -242,6 +259,15 @@ function registerIpc(): void {
   ipcMain.handle(IPC.commandsRemoveCustom, (_e, id: unknown, commandId: unknown) =>
     removeCustomCommand(pid(id), projectPath(id), pid(commandId))
   )
+
+  // Vault.
+  const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+  ipcMain.handle(IPC.vaultIndex, () => getVaultIndex())
+  ipcMain.handle(IPC.vaultNote, (_e, p: unknown) => readNote(str(p)))
+  ipcMain.handle(IPC.vaultSearch, (_e, q: unknown) => searchVault(str(q)))
+  ipcMain.handle(IPC.vaultProjectNotes, (_e, id: unknown) => getProjectNotes(pid(id)))
+  ipcMain.handle(IPC.vaultSummary, () => getVaultSummary())
+  ipcMain.on(IPC.vaultOpenObsidian, (_e, p: unknown) => openInObsidian(str(p)))
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -264,6 +290,9 @@ if (!gotLock) {
     startDocker((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.dockerChanged, s)
     })
+    void startVault(getConfig().vaultDir, (change) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.vaultChanged, change)
+    })
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -273,6 +302,7 @@ if (!gotLock) {
   app.on('before-quit', () => {
     stopTimeTracking()
     stopDocker()
+    void stopVault()
     killAll()
   })
   app.on('window-all-closed', () => {

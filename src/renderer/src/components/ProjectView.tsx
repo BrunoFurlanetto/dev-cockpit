@@ -7,12 +7,15 @@ import {
   type ProjectCommand,
   type ProjectInfo,
   type SavedTerminal,
-  type SessionKind
+  type SessionKind,
+  type VaultChange,
+  type VaultIndex
 } from '@shared/ipc'
 import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
 import { CommandStrip, type CommandState } from './CommandStrip'
+import { VaultPanel } from './VaultPanel'
 import { Toast } from './Toast'
 import type { ProjectRequest } from '../requests'
 
@@ -46,6 +49,9 @@ interface Props {
   request?: ProjectRequest
   /** Informa ao App os comandos do projeto e quais estão rodando (para a paleta). */
   onCommandsChange: (commands: ProjectCommand[], running: CommandId[]) => void
+  vaultIndex: VaultIndex | null
+  vaultChange: VaultChange | null
+  onOpenSettings: () => void
 }
 
 const MIN_TERMINAL = 420
@@ -58,8 +64,23 @@ function claudeTitle(name: string): string {
 }
 
 export function ProjectView(props: Props): React.JSX.Element {
-  const { project, active, accent, initialTerminals, initialCurrent, initialLayout, docker, onSessionsChange, onLayoutSaved, request, onCommandsChange } =
-    props
+  const {
+    project,
+    active,
+    accent,
+    initialTerminals,
+    initialCurrent,
+    initialLayout,
+    docker,
+    onSessionsChange,
+    onLayoutSaved,
+    request,
+    onCommandsChange,
+    vaultIndex,
+    vaultChange,
+    onOpenSettings
+  } = props
+  const [vaultRequest, setVaultRequest] = useState<{ path: string; nonce: number } | undefined>(undefined)
   const nextKey = useRef(1)
 
   const [sessions, setSessions] = useState<Session[]>(() =>
@@ -312,6 +333,10 @@ export function ProjectView(props: Props): React.JSX.Element {
     } else if (request.type === 'claude') addSession('claude')
     else if (request.type === 'shell') addSession('shell')
     else if (request.type === 'togglePanels') setLayout({ rightHidden: !layout.rightHidden })
+    else if (request.type === 'note') {
+      setLayout({ rightHidden: false, vaultCollapsed: false })
+      setVaultRequest({ path: request.path, nonce: request.nonce })
+    }
   }, [request, commands, runCommand, addSession, setLayout, layout.rightHidden])
 
   return (
@@ -320,7 +345,12 @@ export function ProjectView(props: Props): React.JSX.Element {
         <button className="side-btn active" aria-label="Terminal" title="Terminal">
           <TerminalIcon />
         </button>
-        <button className="side-btn" aria-label="Vault" title="Vault · em breve" disabled>
+        <button
+          className="side-btn"
+          aria-label="Vault"
+          title="Mostrar painel Vault"
+          onClick={() => setLayout({ rightHidden: false, vaultCollapsed: false })}
+        >
           <VaultIcon />
         </button>
         <button
@@ -477,26 +507,17 @@ export function ProjectView(props: Props): React.JSX.Element {
               onDoubleClick={() => setLayout({ rightWidth: DEFAULT_LAYOUT.rightWidth })}
             />
             <div className="right-col" ref={rightColRef} style={{ width: rightWidth }}>
-              <section className={`panel side-panel ${layout.vaultCollapsed ? 'collapsed' : ''}`} style={vaultStyle}>
-                <div className="panel-header">
-                  <span className="label">Vault</span>
-                  <span className="panel-sub">Obsidian</span>
-                  <button
-                    className="icon-btn collapse-btn"
-                    aria-label={layout.vaultCollapsed ? 'Expandir Vault' : 'Recolher Vault'}
-                    aria-expanded={!layout.vaultCollapsed}
-                    onClick={() => setLayout({ vaultCollapsed: !layout.vaultCollapsed })}
-                  >
-                    <ChevronIcon up={layout.vaultCollapsed} />
-                  </button>
-                </div>
-                {!layout.vaultCollapsed && (
-                  <div className="panel-placeholder">
-                    <VaultIcon size={22} />
-                    <span>Notas do vault chegam na Etapa 5.</span>
-                  </div>
-                )}
-              </section>
+              <VaultPanel
+                project={project}
+                index={vaultIndex}
+                change={vaultChange}
+                visible={active && !layout.vaultCollapsed}
+                collapsed={layout.vaultCollapsed}
+                style={vaultStyle}
+                onToggleCollapse={() => setLayout({ vaultCollapsed: !layout.vaultCollapsed })}
+                onOpenSettings={onOpenSettings}
+                openRequest={vaultRequest}
+              />
 
               {bothOpen ? (
                 <div

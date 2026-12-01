@@ -23,6 +23,8 @@ import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './compon
 import { Toast } from './components/Toast'
 import { Palette, type PaletteItem } from './components/Palette'
 import type { ProjectRequest, ProjectRequestBody } from './requests'
+import { DEFAULT_SHORTCUTS, formatCombo } from '@shared/shortcuts'
+import { matchShortcut, shortcutCapture } from './shortcuts'
 
 type Screen = 'loading' | 'setup' | 'main'
 
@@ -254,20 +256,12 @@ export function App(): React.JSX.Element {
     void window.cockpit.state.setPinned(p.id, !pinned.includes(p.id)).then(setPinned)
   }
 
-  // Ctrl+Tab / Ctrl+Shift+Tab alternam entre as abas.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (!e.ctrlKey || e.key !== 'Tab') return
-      e.preventDefault()
-      e.stopPropagation()
-      const order = ['home', ...openTabs.map((t) => t.id)]
-      const i = order.indexOf(active)
-      const n = (i + (e.shiftKey ? -1 : 1) + order.length) % order.length
-      setActive(order[n])
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [openTabs, active])
+  const cycleTab = (dir: number): void => {
+    const order = ['home', ...openTabs.map((t) => t.id)]
+    const i = order.indexOf(active)
+    setSettingsOpen(false)
+    setActive(order[(i + dir + order.length) % order.length])
+  }
 
   const activeProject = openTabs.find((t) => t.id === active)
   const timer = activeProject && !showSetup ? { name: activeProject.name, seconds: time.today[activeProject.id] ?? 0 } : null
@@ -367,23 +361,31 @@ export function App(): React.JSX.Element {
     sendRequest(projectId, { type: 'prompt', target, text, openReview })
   }
 
-  // Ctrl K abre a paleta em qualquer lugar (inclusive com o foco no terminal); Ctrl+Shift+B, o navegador.
+  // Atalhos globais (configuráveis), tratados num único lugar. Funcionam inclusive com o foco no terminal.
+  const shortcuts = config?.shortcuts ?? DEFAULT_SHORTCUTS
+  const shortcutHandler = useRef<(e: KeyboardEvent) => void>(() => undefined)
+  shortcutHandler.current = (e: KeyboardEvent): void => {
+    if (screen !== 'main' || shortcutCapture.active) return
+    const action = matchShortcut(e, shortcuts)
+    if (!action) return
+    const ap = activeProject && !showSetup ? activeProject : null
+    // Atalhos de projeto sem projeto ativo: deixa a tecla seguir normalmente.
+    if ((action === 'review' || action === 'newClaude') && !ap) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (action === 'palette') setPaletteOpen((o) => !o)
+    else if (action === 'browser') window.cockpit.browser.open()
+    else if (action === 'settings') setSettingsOpen((o) => !o)
+    else if (action === 'nextTab') cycleTab(1)
+    else if (action === 'prevTab') cycleTab(-1)
+    else if (action === 'review' && ap) sendRequest(ap.id, { type: 'toggleReview' })
+    else if (action === 'newClaude' && ap) sendRequest(ap.id, { type: 'claude' })
+  }
   useEffect(() => {
-    if (screen !== 'main') return
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        e.stopPropagation()
-        setPaletteOpen((o) => !o)
-      } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
-        e.preventDefault()
-        e.stopPropagation()
-        window.cockpit.browser.open()
-      }
-    }
+    const onKey = (e: KeyboardEvent): void => shortcutHandler.current(e)
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [screen])
+  }, [])
 
   const paletteItems: PaletteItem[] = []
   if (paletteOpen) {
@@ -460,10 +462,10 @@ export function App(): React.JSX.Element {
       paletteItems.push({ id: `action:${id}`, group: 'action', label, run, shortcut, keywords, icon: '*' })
     }
     if (ap) {
-      action('claude', 'Nova sessão do Claude', () => sendRequest(ap.id, { type: 'claude' }), 'Ctrl Shift N', 'terminal')
+      action('claude', 'Nova sessão do Claude', () => sendRequest(ap.id, { type: 'claude' }), formatCombo(shortcuts.newClaude), 'terminal')
       action('shell', 'Novo PowerShell', () => sendRequest(ap.id, { type: 'shell' }), undefined, 'terminal pwsh shell')
       action('panels', 'Mostrar/esconder Vault e Docker', () => sendRequest(ap.id, { type: 'togglePanels' }), undefined, 'painéis layout')
-      action('review', 'Revisão do git', () => sendRequest(ap.id, { type: 'openReview' }), 'Ctrl Shift G', 'commit diff alterações')
+      action('review', 'Revisão do git', () => sendRequest(ap.id, { type: 'openReview' }), formatCombo(shortcuts.review), 'commit diff alterações')
       action(
         'pin',
         pinned.includes(ap.id) ? `Desafixar ${ap.name}` : `Fixar ${ap.name}`,
@@ -480,10 +482,10 @@ export function App(): React.JSX.Element {
     action('next-tab', 'Próxima aba', () => {
       const order = ['home', ...openTabs.map((t) => t.id)]
       setActive(order[(order.indexOf(active) + 1) % order.length])
-    }, 'Ctrl Tab')
-    action('browser', 'Abrir janela do navegador', () => window.cockpit.browser.open(), 'Ctrl Shift B', 'browser chrome web')
+    }, formatCombo(shortcuts.nextTab))
+    action('browser', 'Abrir janela do navegador', () => window.cockpit.browser.open(), formatCombo(shortcuts.browser), 'browser chrome web')
     action('refresh', 'Atualizar lista de projetos', () => void loadProjects(), undefined, 'recarregar pasta')
-    action('settings', 'Configurações', () => setSettingsOpen(true), undefined, 'pastas acento vault')
+    action('settings', 'Configurações', () => setSettingsOpen(true), formatCombo(shortcuts.settings), 'pastas acento vault atalhos fonte')
   }
 
   return (
@@ -502,6 +504,7 @@ export function App(): React.JSX.Element {
         onSettings={() => setSettingsOpen(true)}
         onPalette={screen === 'main' ? () => setPaletteOpen(true) : undefined}
         waiting={waitingProjects}
+        paletteCombo={formatCombo(shortcuts.palette)}
       />
 
       <div className="app-body">
@@ -554,6 +557,8 @@ export function App(): React.JSX.Element {
                   claudeStates={claudeStates}
                   onClaudeTabs={(tabs) => setClaudeTabs((m) => ({ ...m, [p.id]: tabs }))}
                   onImplement={(note) => setPromptNote({ note, projectId: p.id })}
+                  shortcuts={shortcuts}
+                  terminalFont={{ family: config.terminalFontFamily, size: config.terminalFontSize }}
                   onGitChange={(info) =>
                     setGitInfo((m) => {
                       if (!info) {

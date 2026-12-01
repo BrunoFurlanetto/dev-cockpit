@@ -1,4 +1,5 @@
 // Tipos e canais compartilhados entre main, preload e renderer.
+import type { ShortcutMap } from './shortcuts'
 
 export interface AppConfig {
   projectsDir: string
@@ -12,6 +13,10 @@ export interface AppConfig {
   cdpPort: number
   /** Pastas de extensões do Chrome descompactadas, carregadas no perfil do navegador. */
   extensions: string[]
+  /** Fonte do terminal ('' = JetBrains Mono embutida). */
+  terminalFontFamily: string
+  terminalFontSize: number
+  shortcuts: ShortcutMap
 }
 
 export interface ProjectInfo {

@@ -14,6 +14,8 @@ interface Props {
   timer: { name: string; seconds: number } | null
   engine: DockerEngineStatus | null
   onPalette?: () => void
+  /** Atalho atual da paleta, já formatado (ex.: "Ctrl K"). */
+  paletteCombo: string
   /** Projetos com alguma sessão do Claude esperando você. */
   waiting: Set<string>
 }
@@ -28,7 +30,7 @@ function useClock(): string {
   return now
 }
 
-export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine, onPalette, waiting }: Props): React.JSX.Element {
+export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine, onPalette, waiting, paletteCombo }: Props): React.JSX.Element {
   const clock = useClock()
   const [maximized, setMaximized] = useState(false)
 
@@ -88,7 +90,7 @@ export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, 
         )}
         {onPalette && (
           <button className="palette-btn" onClick={onPalette} title="Paleta de comandos">
-            comandos <span>Ctrl K</span>
+            comandos <span>{paletteCombo}</span>
           </button>
         )}
         {timer && (

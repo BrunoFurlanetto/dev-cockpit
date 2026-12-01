@@ -90,8 +90,9 @@ let mainWindow: BrowserWindow | null = null
 /** pty → id da conversa do Claude (para limpar o aviso quando o usuário digita). */
 const ptyClaude = new Map<string, string>()
 
-// Permite isolar os dados do app (testes automatizados, perfis separados).
-if (process.env['COCKPIT_USER_DATA']) app.setPath('userData', process.env['COCKPIT_USER_DATA'])
+// Pasta de dados fixa em %APPDATA%\dev-cockpit: o nome "Dev Cockpit" do instalador não muda onde
+// ficam configurações, sessão e tempo. COCKPIT_USER_DATA isola os dados (testes, perfis separados).
+app.setPath('userData', process.env['COCKPIT_USER_DATA'] || join(app.getPath('appData'), 'dev-cockpit'))
 
 // CDP (controle do navegador pelo Claude Code): precisa ser ligado antes do app ficar pronto.
 // O Chromium escuta só em 127.0.0.1. Vale a configuração lida agora (mudanças após reiniciar).

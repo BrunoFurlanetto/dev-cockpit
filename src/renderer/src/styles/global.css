@@ -2420,3 +2420,108 @@ input {
 .ext-status.fail {
   color: var(--error);
 }
+
+/* ---------- Etapa 9: configurações em seções ---------- */
+
+.setup-card.settings {
+  width: 760px;
+}
+.settings-layout {
+  display: flex;
+  min-height: 420px;
+}
+.settings-nav {
+  width: 170px;
+  flex: none;
+  border-right: 1px solid var(--border);
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: var(--muted);
+  font: 500 12px var(--font-ui);
+}
+.settings-tab:hover {
+  color: var(--text);
+}
+.settings-tab.active {
+  background: var(--raised);
+  color: var(--accent);
+}
+.settings-warn {
+  color: var(--error);
+  font-weight: 700;
+}
+.settings-body {
+  flex: 1;
+  min-width: 0;
+  max-height: calc(100vh - 280px);
+  overflow-y: auto;
+}
+.range {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.font-preview {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  color: var(--text-soft-2);
+  line-height: 1.5;
+  user-select: text;
+}
+.fp-prompt {
+  color: var(--accent);
+}
+.fp-ok {
+  color: var(--ok);
+}
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.shortcut-label {
+  flex: 1;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.shortcut-key {
+  min-width: 150px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: var(--text);
+  font: 500 12px var(--font-mono);
+  text-align: center;
+}
+.shortcut-key:hover {
+  border-color: #2f4656;
+}
+.shortcut-key.capturing {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.shortcut-key.conflict {
+  border-color: var(--error);
+  color: var(--error);
+}

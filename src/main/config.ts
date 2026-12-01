@@ -1,5 +1,6 @@
 import Store from 'electron-store'
 import type { AppConfig } from '@shared/ipc'
+import { DEFAULT_SHORTCUTS, sanitizeShortcuts } from '@shared/shortcuts'
 
 const DEFAULTS: AppConfig = {
   projectsDir: '',
@@ -9,7 +10,10 @@ const DEFAULTS: AppConfig = {
   notifications: false,
   cdpEnabled: false,
   cdpPort: 9333,
-  extensions: []
+  extensions: [],
+  terminalFontFamily: '',
+  terminalFontSize: 13,
+  shortcuts: DEFAULT_SHORTCUTS
 }
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
@@ -22,7 +26,8 @@ function store(): Store<{ config: AppConfig }> {
 }
 
 export function getConfig(): AppConfig {
-  return { ...DEFAULTS, ...store().get('config') }
+  const c = { ...DEFAULTS, ...store().get('config') }
+  return { ...c, shortcuts: sanitizeShortcuts(c.shortcuts) }
 }
 
 /** Configurado = pasta de projetos definida (primeira execução concluída). */
@@ -41,7 +46,11 @@ export function setConfig(input: AppConfig): AppConfig {
     cdpPort: Number.isInteger(Number(input.cdpPort)) && Number(input.cdpPort) >= 1024 && Number(input.cdpPort) <= 65535 ? Number(input.cdpPort) : DEFAULTS.cdpPort,
     extensions: Array.isArray(input.extensions)
       ? [...new Set(input.extensions.filter((p): p is string => typeof p === 'string' && p.trim() !== '').map((p) => p.trim()))].slice(0, 20)
-      : []
+      : [],
+    // Nome de fonte: letras, números, espaço e hífen (vai para CSS/xterm).
+    terminalFontFamily: String(input.terminalFontFamily ?? '').trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 60),
+    terminalFontSize: Math.min(20, Math.max(10, Math.round(Number(input.terminalFontSize) || DEFAULTS.terminalFontSize))),
+    shortcuts: sanitizeShortcuts(input.shortcuts)
   }
   store().set('config', next)
   return next

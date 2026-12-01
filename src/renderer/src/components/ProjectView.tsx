@@ -21,6 +21,7 @@ import { DockerPanel } from './DockerPanel'
 import { CommandStrip, type CommandState } from './CommandStrip'
 import { VaultPanel } from './VaultPanel'
 import { ReviewView } from './ReviewView'
+import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
 import { Toast } from './Toast'
 import type { ProjectRequest } from '../requests'
 
@@ -82,6 +83,8 @@ interface Props {
   onImplement: (note: VaultNote) => void
   /** Branch e nº de arquivos alterados (rodapé). */
   onGitChange: (info: { branch: string | null; changed: number } | null) => void
+  shortcuts: ShortcutMap
+  terminalFont: { family: string; size: number }
 }
 
 /** Cola texto no terminal (bracketed paste) e envia com Enter. */
@@ -121,7 +124,9 @@ export function ProjectView(props: Props): React.JSX.Element {
     claudeStates,
     onClaudeTabs,
     onImplement,
-    onGitChange
+    onGitChange,
+    shortcuts,
+    terminalFont
   } = props
   const [viewMode, setViewMode] = useState<'workspace' | 'review'>('workspace')
   const [vaultRequest, setVaultRequest] = useState<{ path: string; nonce: number } | undefined>(undefined)
@@ -269,19 +274,6 @@ export function ProjectView(props: Props): React.JSX.Element {
     })
   }, [project.id])
 
-  // Ctrl+Shift+G: abre/fecha a revisão.
-  useEffect(() => {
-    if (!active) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'g') {
-        e.preventDefault()
-        e.stopPropagation()
-        setViewMode((m) => (m === 'review' ? 'workspace' : 'review'))
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [active])
 
   /** Sessão do Claude que recebe o "pedir ajuste": a atual, senão a primeira aberta. */
   const adjustSession = (): Session | undefined => {
@@ -434,20 +426,6 @@ export function ProjectView(props: Props): React.JSX.Element {
     )
   }, [sessions, current])
 
-  // Ctrl+Shift+N: nova sessão do Claude (demais atalhos na Etapa 9).
-  useEffect(() => {
-    if (!active) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (!e.ctrlKey || !e.shiftKey || e.altKey) return
-      if (e.key.toLowerCase() === 'n') {
-        e.preventDefault()
-        e.stopPropagation()
-        addSession('claude')
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [active, addSession])
 
   // ---------- Layout ----------
 
@@ -557,6 +535,8 @@ export function ProjectView(props: Props): React.JSX.Element {
       }
     } else if (request.type === 'openReview') {
       setViewMode('review')
+    } else if (request.type === 'toggleReview') {
+      setViewMode((m) => (m === 'review' ? 'workspace' : 'review'))
     } else if (request.type === 'focusSession') {
       const s = sessions.find((x) => x.claudeSessionId === request.sessionId)
       if (s) setCurrent(s.key)
@@ -590,13 +570,13 @@ export function ProjectView(props: Props): React.JSX.Element {
         >
           <DockerIcon />
         </button>
-        <button className="side-btn" aria-label="Abrir janela do navegador" title="Abrir janela do navegador (Ctrl+Shift+B)" onClick={() => window.cockpit.browser.open()}>
+        <button className="side-btn" aria-label="Abrir janela do navegador" title={`Abrir janela do navegador (${formatCombo(shortcuts.browser)})`} onClick={() => window.cockpit.browser.open()}>
           <GlobeIcon />
         </button>
         <button
           className={`side-btn git-btn ${viewMode === 'review' ? 'active' : ''}`}
           aria-label="Revisão do git"
-          title="Revisão do git (Ctrl+Shift+G)"
+          title={`Revisão do git (${formatCombo(shortcuts.review)})`}
           onClick={() => setViewMode((m) => (m === 'review' ? 'workspace' : 'review'))}
         >
           <GitIcon />
@@ -660,7 +640,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                 </button>
               ))}
             </div>
-            <button className="new-session" onClick={() => addSession('claude')} title="Nova sessão do Claude (Ctrl+Shift+N)">
+            <button className="new-session" onClick={() => addSession('claude')} title={`Nova sessão do Claude (${formatCombo(shortcuts.newClaude)})`}>
               + claude
             </button>
             <button className="new-session" onClick={() => addSession('shell')} title="Novo PowerShell">
@@ -761,6 +741,8 @@ export function ProjectView(props: Props): React.JSX.Element {
                   resume={s.resume}
                   commandId={s.commandId}
                   accent={accent}
+                  fontFamily={terminalFont.family}
+                  fontSize={terminalFont.size}
                   visible={active && s.key === current}
                   onCreated={(info) => update(s.key, { title: info.title, cwd: info.cwd, ptyId: info.id })}
                   onExit={() => update(s.key, { exited: true })}

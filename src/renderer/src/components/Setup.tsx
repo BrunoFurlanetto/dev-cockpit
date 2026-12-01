@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react'
 import type { AppConfig, ExtensionStatus } from '@shared/ipc'
+import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatCombo, isValidCombo, type ShortcutAction, type ShortcutMap } from '@shared/shortcuts'
+import { eventToCombo, shortcutCapture } from '../shortcuts'
+import { fontStack } from './TerminalPane'
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
+
+type Section = 'geral' | 'terminal' | 'atalhos' | 'navegador' | 'notificacoes'
+const SECTIONS: { id: Section; label: string }[] = [
+  { id: 'geral', label: 'Geral' },
+  { id: 'terminal', label: 'Terminal' },
+  { id: 'atalhos', label: 'Atalhos' },
+  { id: 'navegador', label: 'Navegador' },
+  { id: 'notificacoes', label: 'Notificações' }
+]
 
 interface Props {
   initial: AppConfig | null
@@ -9,8 +21,73 @@ interface Props {
   onCancel?: () => void
 }
 
+/** Campo que captura uma combinação de teclas. */
+function ShortcutField({
+  action,
+  value,
+  conflict,
+  onChange
+}: {
+  action: ShortcutAction
+  value: string
+  conflict: boolean
+  onChange: (combo: string) => void
+}): React.JSX.Element {
+  const [capturing, setCapturing] = useState(false)
+  const [hint, setHint] = useState('')
+
+  useEffect(() => {
+    if (!capturing) return
+    shortcutCapture.active = true
+    const onKey = (e: KeyboardEvent): void => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') {
+        setCapturing(false)
+        return
+      }
+      const combo = eventToCombo(e)
+      if (!combo) return // só modificador: continua esperando
+      if (!isValidCombo(combo)) {
+        setHint('use Ctrl ou Alt com uma tecla (ou F1–F12)')
+        return
+      }
+      onChange(combo)
+      setCapturing(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      shortcutCapture.active = false
+      setHint('')
+    }
+  }, [capturing, onChange])
+
+  return (
+    <div className="shortcut-row">
+      <span className="shortcut-label">{SHORTCUT_LABELS[action]}</span>
+      <button
+        type="button"
+        className={`shortcut-key ${capturing ? 'capturing' : ''} ${conflict ? 'conflict' : ''}`}
+        data-action={action}
+        onClick={() => setCapturing(true)}
+        onBlur={() => setCapturing(false)}
+        title={conflict ? 'Mesmo atalho de outra ação' : 'Clique e pressione a nova combinação (Esc cancela)'}
+      >
+        {capturing ? hint || 'pressione as teclas…' : formatCombo(value)}
+      </button>
+      {value !== DEFAULT_SHORTCUTS[action] && (
+        <button type="button" className="link-btn" onClick={() => onChange(DEFAULT_SHORTCUTS[action])}>
+          padrão
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element {
   const firstRun = !initial
+  const [section, setSection] = useState<Section>('geral')
   const [projectsDir, setProjectsDir] = useState(initial?.projectsDir ?? '')
   const [vaultDir, setVaultDir] = useState(initial?.vaultDir ?? '')
   const [claudeCommand, setClaudeCommand] = useState(initial?.claudeCommand ?? 'claude')
@@ -19,9 +96,14 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
   const [cdpEnabled, setCdpEnabled] = useState(initial?.cdpEnabled ?? false)
   const [cdpPort, setCdpPort] = useState(String(initial?.cdpPort ?? 9333))
   const [extensions, setExtensions] = useState<string[]>(initial?.extensions ?? [])
+  const [fontFamily, setFontFamily] = useState(initial?.terminalFontFamily ?? '')
+  const [fontSize, setFontSize] = useState(initial?.terminalFontSize ?? 13)
+  const [shortcuts, setShortcuts] = useState<ShortcutMap>(initial?.shortcuts ?? DEFAULT_SHORTCUTS)
   const [extStatus, setExtStatus] = useState<ExtensionStatus[]>([])
   const [cdpNow, setCdpNow] = useState<{ enabled: boolean; port: number } | null>(null)
   const [copied, setCopied] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     if (firstRun) return
@@ -37,8 +119,10 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
   )
   const restartNeeded = !!cdpNow && (cdpNow.enabled !== cdpEnabled || (cdpEnabled && cdpNow.port !== port))
   const extensionsChanged = JSON.stringify(extensions) !== JSON.stringify(initial?.extensions ?? [])
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+
+  // Atalhos repetidos.
+  const conflicts = new Set<ShortcutAction>()
+  for (const a of SHORTCUT_ACTIONS) for (const b of SHORTCUT_ACTIONS) if (a !== b && shortcuts[a] === shortcuts[b]) conflicts.add(a)
 
   const pick = async (title: string, current: string, set: (v: string) => void): Promise<void> => {
     const dir = await window.cockpit.dialog.pickFolder(title, current || undefined)
@@ -47,13 +131,31 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
 
   const save = async (): Promise<void> => {
     if (!projectsDir.trim()) {
+      setSection('geral')
       setError('Escolha a pasta de projetos.')
+      return
+    }
+    if (conflicts.size) {
+      setSection('atalhos')
+      setError('Há atalhos repetidos.')
       return
     }
     setSaving(true)
     setError('')
     try {
-      const cfg = await window.cockpit.config.set({ projectsDir, vaultDir, claudeCommand, accent, notifications, cdpEnabled, cdpPort: port, extensions })
+      const cfg = await window.cockpit.config.set({
+        projectsDir,
+        vaultDir,
+        claudeCommand,
+        accent,
+        notifications,
+        cdpEnabled,
+        cdpPort: port,
+        extensions,
+        terminalFontFamily: fontFamily,
+        terminalFontSize: fontSize,
+        shortcuts
+      })
       onSaved(cfg)
     } catch {
       setError('Não foi possível salvar a configuração.')
@@ -61,13 +163,235 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
     }
   }
 
+  const geral = (
+    <>
+      <div className="field">
+        <span className="label">Pasta de projetos</span>
+        <div className="field-row">
+          <input
+            className="input"
+            value={projectsDir}
+            onChange={(e) => setProjectsDir(e.target.value)}
+            placeholder="C:\Users\…\Projetos"
+            aria-label="Pasta de projetos"
+            spellCheck={false}
+          />
+          <button type="button" className="btn" onClick={() => pick('Pasta de projetos', projectsDir, setProjectsDir)}>
+            escolher…
+          </button>
+        </div>
+        <span className="field-hint">Cada subpasta vira um projeto na home.</span>
+      </div>
+
+      <div className="field">
+        <span className="label">Pasta do vault do Obsidian</span>
+        <div className="field-row">
+          <input
+            className="input"
+            value={vaultDir}
+            onChange={(e) => setVaultDir(e.target.value)}
+            placeholder="C:\Users\…\Vault"
+            aria-label="Pasta do vault do Obsidian"
+            spellCheck={false}
+          />
+          <button type="button" className="btn" onClick={() => pick('Pasta do vault do Obsidian', vaultDir, setVaultDir)}>
+            escolher…
+          </button>
+        </div>
+        <span className="field-hint">Opcional. Notas ligadas aos projetos aparecem no painel Vault.</span>
+      </div>
+
+      <div className="field">
+        <span className="label">Comando do Claude Code</span>
+        <input
+          className="input"
+          value={claudeCommand}
+          onChange={(e) => setClaudeCommand(e.target.value)}
+          placeholder="claude"
+          aria-label="Comando do Claude Code"
+          spellCheck={false}
+        />
+        <span className="field-hint">Executado no PowerShell, na pasta do projeto, ao abrir uma sessão do Claude.</span>
+      </div>
+
+      <div className="field">
+        <span className="label">Acento</span>
+        <div className="accent-row" role="radiogroup" aria-label="Cor de acento">
+          {ACCENTS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={accent === c}
+              aria-label={c}
+              className={`swatch ${accent === c ? 'selected' : ''}`}
+              style={{ background: c }}
+              onClick={() => setAccent(c)}
+            />
+          ))}
+        </div>
+      </div>
+    </>
+  )
+
+  const terminal = (
+    <>
+      <div className="field">
+        <span className="label">Fonte</span>
+        <input
+          className="input"
+          value={fontFamily}
+          onChange={(e) => setFontFamily(e.target.value)}
+          placeholder="JetBrains Mono (embutida)"
+          aria-label="Fonte do terminal"
+          spellCheck={false}
+        />
+        <span className="field-hint">Nome de uma fonte instalada no Windows (ex.: Cascadia Code). Vazio usa a JetBrains Mono embutida.</span>
+      </div>
+      <div className="field">
+        <span className="label">Tamanho · {fontSize}px</span>
+        <input
+          type="range"
+          className="range"
+          min={10}
+          max={20}
+          step={1}
+          value={fontSize}
+          onChange={(e) => setFontSize(Number(e.target.value))}
+          aria-label="Tamanho da fonte do terminal"
+        />
+      </div>
+      <div className="font-preview" style={{ fontFamily: fontStack(fontFamily), fontSize }}>
+        <span className="fp-prompt">PS C:\Projetos\sgo&gt;</span> python manage.py runserver
+        <br />
+        <span className="fp-ok">✔</span> Watching for file changes · 0O 1l I| {'{}'} =&gt; !=
+      </div>
+    </>
+  )
+
+  const atalhos = (
+    <>
+      <span className="field-hint">Clique num atalho e pressione a nova combinação. Esc cancela.</span>
+      <div className="shortcut-list">
+        {SHORTCUT_ACTIONS.map((a) => (
+          <ShortcutField
+            key={a}
+            action={a}
+            value={shortcuts[a]}
+            conflict={conflicts.has(a)}
+            onChange={(combo) => setShortcuts((s) => ({ ...s, [a]: combo }))}
+          />
+        ))}
+      </div>
+      {conflicts.size > 0 && <span className="form-error">Dois atalhos iguais: troque um deles para salvar.</span>}
+      <div>
+        <button type="button" className="btn" onClick={() => setShortcuts(DEFAULT_SHORTCUTS)}>
+          restaurar padrões
+        </button>
+      </div>
+    </>
+  )
+
+  const navegador = (
+    <>
+      <div className="field">
+        <span className="label">Controle pelo Claude Code</span>
+        <label className="check-row">
+          <input type="checkbox" checked={cdpEnabled} onChange={(e) => setCdpEnabled(e.target.checked)} />
+          <span>
+            Expor a janela do navegador via Chrome DevTools Protocol na porta
+            <input
+              className="input inline-port"
+              value={cdpPort}
+              onChange={(e) => setCdpPort(e.target.value.replace(/\D/g, '').slice(0, 5))}
+              aria-label="Porta CDP"
+              disabled={!cdpEnabled}
+            />
+            (só 127.0.0.1)
+          </span>
+        </label>
+        <span className="field-hint warn-hint">
+          Atenção: o CDP expõe todas as janelas do cockpit, inclusive esta. Um cliente conectado (como o Playwright MCP) consegue ler e
+          clicar na interface do cockpit, não só nas abas do navegador.
+        </span>
+        {restartNeeded && <span className="field-hint">Reinicie o cockpit para aplicar a mudança do CDP.</span>}
+        {cdpEnabled && (
+          <div className="snippet">
+            <span className="field-hint">Configuração do Playwright MCP para o Claude Code usar esta janela:</span>
+            <pre>{mcpSnippet}</pre>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                void navigator.clipboard.writeText(mcpSnippet)
+                setCopied(true)
+                setTimeout(() => setCopied(false), 2000)
+              }}
+            >
+              {copied ? 'copiado' : 'copiar'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="field">
+        <span className="label">Extensões do Chrome</span>
+        <span className="field-hint">Pastas de extensões descompactadas (com manifest.json). Carregadas ao iniciar o cockpit.</span>
+        {extensions.map((p) => {
+          const st = extStatus.find((s) => s.path === p)
+          return (
+            <div key={p} className="ext-row">
+              <span className="ext-path" title={p}>
+                {p}
+              </span>
+              <span className={`ext-status ${st ? (st.ok ? 'ok' : 'fail') : ''}`} title={st?.error ?? undefined}>
+                {st ? (st.ok ? `carregada: ${st.name}` : `falhou: ${st.error}`) : 'carrega ao reiniciar'}
+              </span>
+              <button type="button" className="icon-btn" aria-label={`Remover ${p}`} onClick={() => setExtensions(extensions.filter((x) => x !== p))}>
+                ×
+              </button>
+            </div>
+          )
+        })}
+        <div>
+          <button
+            type="button"
+            className="btn"
+            onClick={async () => {
+              const dir = await window.cockpit.dialog.pickFolder('Pasta da extensão (com manifest.json)')
+              if (dir && !extensions.includes(dir)) setExtensions([...extensions, dir])
+            }}
+          >
+            adicionar extensão…
+          </button>
+        </div>
+        {extensionsChanged && <span className="field-hint">As extensões são carregadas ao reiniciar o cockpit.</span>}
+      </div>
+    </>
+  )
+
+  const notificacoes = (
+    <label className="check-row">
+      <input type="checkbox" checked={notifications} onChange={(e) => setNotifications(e.target.checked)} />
+      <span>
+        Notificação do Windows quando o Claude esperar você
+        <span className="field-hint"> · só quando a janela estiver fora de foco ou a sessão for de outro projeto</span>
+      </span>
+    </label>
+  )
+
+  const content: Record<Section, React.JSX.Element> = { geral, terminal, atalhos, navegador, notificacoes }
+
   return (
     <div className="setup">
       <form
-        className="setup-card"
+        className={`setup-card ${firstRun ? '' : 'settings'}`}
         onSubmit={(e) => {
           e.preventDefault()
           void save()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && onCancel && !shortcutCapture.active) onCancel()
         }}
       >
         <div className="setup-head">
@@ -75,167 +399,30 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
             {firstRun ? 'Primeira execução' : 'Configurações'}
           </span>
           <h1>{firstRun ? 'Configurar o cockpit' : 'Configurações'}</h1>
-          <p>
-            {firstRun
-              ? 'Aponte onde ficam seus projetos e o vault do Obsidian. Dá para mudar tudo depois.'
-              : 'Pastas, comando do Claude Code e cor de acento.'}
-          </p>
+          {firstRun && <p>Aponte onde ficam seus projetos e o vault do Obsidian. Dá para mudar tudo depois.</p>}
         </div>
 
-        <div className="setup-body">
-          <div className="field">
-            <span className="label">Pasta de projetos</span>
-            <div className="field-row">
-              <input
-                className="input"
-                value={projectsDir}
-                onChange={(e) => setProjectsDir(e.target.value)}
-                placeholder="C:\Users\…\Projetos"
-                aria-label="Pasta de projetos"
-                spellCheck={false}
-              />
-              <button type="button" className="btn" onClick={() => pick('Pasta de projetos', projectsDir, setProjectsDir)}>
-                escolher…
-              </button>
-            </div>
-            <span className="field-hint">Cada subpasta vira um projeto na home.</span>
-          </div>
-
-          <div className="field">
-            <span className="label">Pasta do vault do Obsidian</span>
-            <div className="field-row">
-              <input
-                className="input"
-                value={vaultDir}
-                onChange={(e) => setVaultDir(e.target.value)}
-                placeholder="C:\Users\…\Vault"
-                aria-label="Pasta do vault do Obsidian"
-                spellCheck={false}
-              />
-              <button type="button" className="btn" onClick={() => pick('Pasta do vault do Obsidian', vaultDir, setVaultDir)}>
-                escolher…
-              </button>
-            </div>
-            <span className="field-hint">Usado a partir da etapa do Vault. Opcional por enquanto.</span>
-          </div>
-
-          <div className="field">
-            <span className="label">Comando do Claude Code</span>
-            <input
-              className="input"
-              value={claudeCommand}
-              onChange={(e) => setClaudeCommand(e.target.value)}
-              placeholder="claude"
-              aria-label="Comando do Claude Code"
-              spellCheck={false}
-            />
-            <span className="field-hint">Executado no PowerShell, na pasta do projeto, ao abrir uma sessão do Claude.</span>
-          </div>
-
-          <label className="check-row">
-            <input type="checkbox" checked={notifications} onChange={(e) => setNotifications(e.target.checked)} />
-            <span>
-              Notificação do Windows quando o Claude esperar você
-              <span className="field-hint"> · só quando a janela estiver fora de foco ou a sessão for de outro projeto</span>
-            </span>
-          </label>
-
-          {!firstRun && (
-            <div className="field">
-              <span className="label">Navegador · controle pelo Claude Code</span>
-              <label className="check-row">
-                <input type="checkbox" checked={cdpEnabled} onChange={(e) => setCdpEnabled(e.target.checked)} />
-                <span>
-                  Expor a janela do navegador via Chrome DevTools Protocol na porta
-                  <input
-                    className="input inline-port"
-                    value={cdpPort}
-                    onChange={(e) => setCdpPort(e.target.value.replace(/\D/g, '').slice(0, 5))}
-                    aria-label="Porta CDP"
-                    disabled={!cdpEnabled}
-                  />
-                  (só 127.0.0.1)
-                </span>
-              </label>
-              <span className="field-hint warn-hint">
-                Atenção: o CDP expõe todas as janelas do cockpit, inclusive esta. Um cliente conectado (como o Playwright MCP) consegue ler e
-                clicar na interface do cockpit, não só nas abas do navegador.
-              </span>
-              {restartNeeded && <span className="field-hint">Reinicie o cockpit para aplicar a mudança do CDP.</span>}
-              {cdpEnabled && (
-                <div className="snippet">
-                  <span className="field-hint">Configuração do Playwright MCP para o Claude Code usar esta janela:</span>
-                  <pre>{mcpSnippet}</pre>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(mcpSnippet)
-                      setCopied(true)
-                      setTimeout(() => setCopied(false), 2000)
-                    }}
-                  >
-                    {copied ? 'copiado' : 'copiar'}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {!firstRun && (
-            <div className="field">
-              <span className="label">Navegador · extensões do Chrome</span>
-              <span className="field-hint">Pastas de extensões descompactadas (com manifest.json). Carregadas ao iniciar o cockpit.</span>
-              {extensions.map((p) => {
-                const st = extStatus.find((s) => s.path === p)
-                return (
-                  <div key={p} className="ext-row">
-                    <span className="ext-path" title={p}>
-                      {p}
-                    </span>
-                    <span className={`ext-status ${st ? (st.ok ? 'ok' : 'fail') : ''}`} title={st?.error ?? undefined}>
-                      {st ? (st.ok ? `carregada: ${st.name}` : `falhou: ${st.error}`) : 'carrega ao reiniciar'}
-                    </span>
-                    <button type="button" className="icon-btn" aria-label={`Remover ${p}`} onClick={() => setExtensions(extensions.filter((x) => x !== p))}>
-                      ×
-                    </button>
-                  </div>
-                )
-              })}
-              <div>
+        {firstRun ? (
+          <div className="setup-body">{geral}</div>
+        ) : (
+          <div className="settings-layout">
+            <nav className="settings-nav" aria-label="Seções">
+              {SECTIONS.map((s) => (
                 <button
+                  key={s.id}
                   type="button"
-                  className="btn"
-                  onClick={async () => {
-                    const dir = await window.cockpit.dialog.pickFolder('Pasta da extensão (com manifest.json)')
-                    if (dir && !extensions.includes(dir)) setExtensions([...extensions, dir])
-                  }}
+                  className={`settings-tab ${section === s.id ? 'active' : ''}`}
+                  aria-current={section === s.id}
+                  onClick={() => setSection(s.id)}
                 >
-                  adicionar extensão…
+                  {s.label}
+                  {s.id === 'atalhos' && conflicts.size > 0 && <span className="settings-warn">!</span>}
                 </button>
-              </div>
-              {extensionsChanged && <span className="field-hint">As extensões são carregadas ao reiniciar o cockpit.</span>}
-            </div>
-          )}
-
-          <div className="field">
-            <span className="label">Acento</span>
-            <div className="accent-row" role="radiogroup" aria-label="Cor de acento">
-              {ACCENTS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  role="radio"
-                  aria-checked={accent === c}
-                  aria-label={c}
-                  className={`swatch ${accent === c ? 'selected' : ''}`}
-                  style={{ background: c }}
-                  onClick={() => setAccent(c)}
-                />
               ))}
-            </div>
+            </nav>
+            <div className="setup-body settings-body">{content[section]}</div>
           </div>
-        </div>
+        )}
 
         <div className="setup-foot">
           {error && <span className="form-error">{error}</span>}

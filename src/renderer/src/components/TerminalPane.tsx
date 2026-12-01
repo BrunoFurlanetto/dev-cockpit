@@ -15,9 +15,22 @@ interface Props {
   commandId?: CommandId
   visible: boolean
   accent: string
+  /** '' = JetBrains Mono embutida. */
+  fontFamily: string
+  fontSize: number
   onCreated: (info: PtyCreated) => void
   onExit: (exitCode: number) => void
   onError: (message: string) => void
+}
+
+// Nerd Fonts instaladas entram como reserva para os glifos de prompts (oh-my-posh, starship).
+const FALLBACKS =
+  "'Symbols Nerd Font Mono', 'CaskaydiaMono Nerd Font Mono', 'CaskaydiaMono Nerd Font', 'CaskaydiaCove Nerd Font Mono', 'JetBrainsMono Nerd Font Mono', 'MesloLGS Nerd Font Mono', 'MesloLGS NF', 'Hack Nerd Font Mono', 'FiraCode Nerd Font Mono', ui-monospace, monospace"
+
+/** Fonte escolhida (ou a JetBrains Mono embutida) + reservas. */
+export function fontStack(family: string): string {
+  const custom = family.trim().replace(/['"\\]/g, '')
+  return `${custom ? `'${custom}', ` : ''}'JetBrains Mono', ${FALLBACKS}`
 }
 
 function themeFor(accent: string): ITheme {
@@ -46,7 +59,7 @@ function themeFor(accent: string): ITheme {
   }
 }
 
-export function TerminalPane({ projectId, kind, continueConversation, claudeSessionId, resume, commandId, visible, accent, onCreated, onExit, onError }: Props): React.JSX.Element {
+export function TerminalPane({ projectId, kind, continueConversation, claudeSessionId, resume, commandId, visible, accent, fontFamily, fontSize, onCreated, onExit, onError }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -61,10 +74,8 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
     ensureTerminalBus()
 
     const term = new Terminal({
-      // JetBrains Mono embutida; Nerd Fonts instaladas entram como fallback para os glifos de prompts (oh-my-posh, starship).
-      fontFamily:
-        "'JetBrains Mono', 'Symbols Nerd Font Mono', 'CaskaydiaMono Nerd Font Mono', 'CaskaydiaMono Nerd Font', 'CaskaydiaCove Nerd Font Mono', 'JetBrainsMono Nerd Font Mono', 'MesloLGS Nerd Font Mono', 'MesloLGS NF', 'Hack Nerd Font Mono', 'FiraCode Nerd Font Mono', ui-monospace, monospace",
-      fontSize: 13,
+      fontFamily: fontStack(fontFamily),
+      fontSize,
       lineHeight: 1.35,
       cursorBlink: true,
       cursorStyle: 'bar',
@@ -177,6 +188,22 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
   useEffect(() => {
     if (termRef.current) termRef.current.options.theme = themeFor(accent)
   }, [accent])
+
+  // Fonte e tamanho mudam ao vivo; o terminal se reajusta (cols/rows → pty).
+  useEffect(() => {
+    const term = termRef.current
+    if (!term) return
+    term.options.fontFamily = fontStack(fontFamily)
+    term.options.fontSize = fontSize
+    const host = hostRef.current
+    if (host && host.offsetWidth > 0) {
+      try {
+        fitRef.current?.fit()
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [fontFamily, fontSize])
 
   return <div className="terminal-host" ref={hostRef} hidden={!visible} />
 }

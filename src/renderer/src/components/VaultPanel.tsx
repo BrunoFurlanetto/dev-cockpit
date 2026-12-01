@@ -16,6 +16,7 @@ interface Props {
   onOpenSettings: () => void
   /** Pedido externo (paleta) para abrir uma nota. */
   openRequest?: { path: string; nonce: number }
+  onImplement: (note: VaultNote) => void
 }
 
 interface TreeNode {
@@ -53,7 +54,9 @@ function buildTree(paths: { path: string; title: string }[]): TreeNode {
 const STATUS_KEYS = ['status', 'estado']
 
 export function VaultPanel(props: Props): React.JSX.Element {
-  const { project, index, change, visible, collapsed, style, onToggleCollapse, onOpenSettings, openRequest } = props
+  const { project, index, change, visible, collapsed, style, onToggleCollapse, onOpenSettings, openRequest, onImplement } = props
+  const [reloadTick, setReloadTick] = useState(0)
+  const [taskError, setTaskError] = useState(false)
   const [projectNotes, setProjectNotes] = useState<VaultProjectNote[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [history, setHistory] = useState<string[]>([])
@@ -115,7 +118,7 @@ export function VaultPanel(props: Props): React.JSX.Element {
     return () => {
       cancelled = true
     }
-  }, [selected, selectedChanged, changeKey])
+  }, [selected, selectedChanged, changeKey, reloadTick])
 
   // Ao trocar de nota: rola para o topo e expande as pastas até ela.
   useEffect(() => {
@@ -268,7 +271,28 @@ export function VaultPanel(props: Props): React.JSX.Element {
                 {status && <span className="chip-status">{status}</span>}
                 <span className="note-when">editada {relativeTime(note.mtime) || 'agora'}</span>
               </div>
-              <Markdown body={note.body} resolveLink={resolveLink} onOpenNote={openNote} />
+              {taskError && (
+                <div className="docker-error" role="alert">
+                  Não foi possível alterar a tarefa (a nota mudou?). Recarreguei a nota.
+                </div>
+              )}
+              <Markdown
+                body={note.body}
+                resolveLink={resolveLink}
+                onOpenNote={openNote}
+                onToggleTask={(line, checked) => {
+                  void window.cockpit.vault.toggleTask(note.path, line, checked).then((ok) => {
+                    setTaskError(!ok)
+                    setReloadTick((t) => t + 1)
+                  })
+                }}
+              />
+              <button className="implement-btn" onClick={() => onImplement(note)}>
+                Implementar com Claude
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </button>
             </>
           )}
         </article>

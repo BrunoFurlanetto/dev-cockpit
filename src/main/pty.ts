@@ -43,6 +43,8 @@ export interface SpawnOptions {
   /** Comando executado dentro do shell (sessões 'claude' e 'command'). */
   command?: string
   owner: WebContents
+  onOutput?: (bytes: number) => void
+  onExit?: () => void
 }
 
 export function spawnSession(opts: SpawnOptions): string {
@@ -79,9 +81,11 @@ export function spawnSession(opts: SpawnOptions): string {
   pty.onData((data) => {
     if (!opts.owner.isDestroyed()) opts.owner.send(IPC.ptyData, id, data)
     detectUrl?.(data)
+    opts.onOutput?.(data.length)
   })
   pty.onExit(({ exitCode }) => {
     sessions.delete(id)
+    opts.onExit?.()
     if (!opts.owner.isDestroyed()) opts.owner.send(IPC.ptyExit, { id, exitCode })
   })
 

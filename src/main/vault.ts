@@ -51,11 +51,13 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function splitFrontmatter(text: string): { fm: Record<string, unknown>; body: string } {
-  const t = text.replace(/^﻿/, '')
-  if (!t.startsWith('---')) return { fm: {}, body: t }
+const BOM = String.fromCharCode(0xfeff)
+
+function splitFrontmatter(text: string): { fm: Record<string, unknown>; body: string; offset: number } {
+  const t = text.startsWith(BOM) ? text.slice(1) : text
+  if (!t.startsWith('---')) return { fm: {}, body: t, offset: 0 }
   const m = t.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)
-  if (!m) return { fm: {}, body: t }
+  if (!m) return { fm: {}, body: t, offset: 0 }
   let fm: Record<string, unknown> = {}
   try {
     const parsed = parseYaml(m[1])
@@ -63,7 +65,8 @@ function splitFrontmatter(text: string): { fm: Record<string, unknown>; body: st
   } catch {
     /* frontmatter inválido: ignora */
   }
-  return { fm, body: t.slice(m[0].length) }
+  const offset = m[0].split('\n').length - 1
+  return { fm, body: t.slice(m[0].length), offset }
 }
 
 function tagsOf(fm: Record<string, unknown>, body: string): string[] {
@@ -252,8 +255,8 @@ export async function readNote(rel: string): Promise<VaultNote | null> {
     const stat = await fs.stat(abs)
     if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return null
     const text = await fs.readFile(abs, 'utf8')
-    const { fm, body } = splitFrontmatter(text)
-    return { path: toRel(abs), title: basename(abs, '.md'), mtime: stat.mtimeMs, body, frontmatter: fm }
+    const { fm, body, offset } = splitFrontmatter(text)
+    return { path: toRel(abs), title: basename(abs, '.md'), mtime: stat.mtimeMs, body, frontmatter: fm, absPath: abs, bodyLineOffset: offset }
   } catch {
     return null
   }
@@ -293,4 +296,33 @@ export function openInObsidian(rel: string): void {
   const file = toRel(abs).replace(/\.md$/i, '')
   const url = `obsidian://open?vault=${encodeURIComponent(basename(root))}&file=${encodeURIComponent(file)}`
   void shell.openExternal(url)
+}
+
+const TASK_LINE = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\].*)$/
+
+/**
+ * Marca/desmarca uma tarefa: só altera o caractere da caixa na linha indicada,
+ * e só se a linha for mesmo uma tarefa.
+ */
+export async function toggleTask(rel: string, bodyLine: number, checked: boolean): Promise<boolean> {
+  const abs = safeAbs(rel)
+  if (!abs || !Number.isInteger(bodyLine) || bodyLine < 1) return false
+  try {
+    const text = await fs.readFile(abs, 'utf8')
+    const { offset } = splitFrontmatter(text)
+    const eol = text.includes('\r\n') ? '\r\n' : '\n'
+    const lines = text.split(/\r?\n/)
+    const idx = offset + bodyLine - 1
+    const raw = lines[idx]
+    if (raw === undefined) return false
+    const bom = idx === 0 && raw.startsWith(BOM) ? BOM : ''
+    const m = raw.slice(bom.length).match(TASK_LINE)
+    if (!m) return false
+    if ((m[2] !== ' ') === checked) return true
+    lines[idx] = bom + m[1] + (checked ? 'x' : ' ') + m[3]
+    await fs.writeFile(abs, lines.join(eol), 'utf8')
+    return true
+  } catch {
+    return false
+  }
 }

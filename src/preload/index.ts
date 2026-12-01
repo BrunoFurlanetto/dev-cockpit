@@ -6,7 +6,8 @@ import {
   type DockerSummary,
   type PtyExit,
   type TimeSummary,
-  type VaultChange
+  type VaultChange,
+  type ClaudeSessionState
 } from '@shared/ipc'
 
 function subscribe<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
@@ -83,7 +84,20 @@ const api: CockpitApi = {
     projectNotes: (id) => ipcRenderer.invoke(IPC.vaultProjectNotes, id),
     summary: () => ipcRenderer.invoke(IPC.vaultSummary),
     onChanged: (cb) => subscribe<[VaultChange]>(IPC.vaultChanged, cb),
-    openInObsidian: (path) => ipcRenderer.send(IPC.vaultOpenObsidian, path)
+    openInObsidian: (path) => ipcRenderer.send(IPC.vaultOpenObsidian, path),
+    toggleTask: (path, line, checked) => ipcRenderer.invoke(IPC.vaultToggleTask, path, line, checked)
+  },
+  claude: {
+    states: () => ipcRenderer.invoke(IPC.claudeStates),
+    onState: (cb) => subscribe<[ClaudeSessionState]>(IPC.claudeState, cb)
+  },
+  notify: {
+    show: (title, body, tag) => ipcRenderer.send(IPC.notifyShow, title, body, tag),
+    onClick: (cb) => subscribe<[string]>(IPC.notifyClick, cb)
+  },
+  prompts: {
+    history: (notePath) => ipcRenderer.invoke(IPC.promptHistory, notePath),
+    save: (notePath, entry) => ipcRenderer.invoke(IPC.promptSave, notePath, entry)
   }
 }
 

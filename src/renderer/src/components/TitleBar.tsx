@@ -14,6 +14,8 @@ interface Props {
   timer: { name: string; seconds: number } | null
   engine: DockerEngineStatus | null
   onPalette?: () => void
+  /** Projetos com alguma sessão do Claude esperando você. */
+  waiting: Set<string>
 }
 
 function useClock(): string {
@@ -26,7 +28,7 @@ function useClock(): string {
   return now
 }
 
-export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine, onPalette }: Props): React.JSX.Element {
+export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine, onPalette, waiting }: Props): React.JSX.Element {
   const clock = useClock()
   const [maximized, setMaximized] = useState(false)
 
@@ -59,6 +61,7 @@ export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, 
             >
               {active === p.id && <span className="dot" />}
               {p.name}
+              {waiting.has(p.id) && <span className="wait-dot" title="Claude esperando você" aria-label="Claude esperando você" />}
               <span
                 role="button"
                 tabIndex={-1}

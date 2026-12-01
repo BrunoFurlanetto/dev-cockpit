@@ -5,6 +5,8 @@ export interface AppConfig {
   vaultDir: string
   claudeCommand: string
   accent: string
+  /** Notificação do Windows quando o Claude espera você. */
+  notifications: boolean
 }
 
 export interface ProjectInfo {
@@ -53,8 +55,12 @@ export interface PtyCreateOptions {
   kind: SessionKind
   cols: number
   rows: number
-  /** Só para sessões do Claude: retoma a última conversa (`--continue`). */
+  /** Só para sessões do Claude sem id salvo: retoma a última conversa (`--continue`). */
   continueConversation?: boolean
+  /** Id da conversa do Claude (UUID) atribuído pelo cockpit a esta aba. */
+  claudeSessionId?: string
+  /** Retoma a conversa `claudeSessionId` (`--resume`) em vez de criar uma nova. */
+  resume?: boolean
   /** Só para kind 'command'. */
   commandId?: CommandId
 }
@@ -75,6 +81,10 @@ export interface PtyExit {
 export interface SavedTerminal {
   /** Sessões 'command' não são restauradas. */
   kind: Exclude<SessionKind, 'command'>
+  /** Id da conversa do Claude desta aba (para `--resume`). */
+  sessionId?: string
+  /** A conversa recebeu ao menos um prompt (só então dá para retomar). */
+  hadPrompt?: boolean
 }
 
 export interface SavedSession {
@@ -194,6 +204,10 @@ export interface VaultNote {
   /** Markdown sem o bloco de frontmatter. */
   body: string
   frontmatter: Record<string, unknown>
+  /** Caminho absoluto do arquivo (usado no prompt para o Claude editar a nota). */
+  absPath: string
+  /** Linhas ocupadas pelo frontmatter (para mapear linhas do corpo para o arquivo). */
+  bodyLineOffset: number
 }
 
 export interface VaultSearchHit {
@@ -220,6 +234,25 @@ export interface VaultSummary {
 export interface VaultChange {
   paths: string[]
   summary: VaultSummary
+}
+
+// ---------- Etapa 6: Claude ----------
+
+export type ClaudeState = 'starting' | 'idle' | 'working' | 'waiting' | 'approval' | 'exited'
+
+export interface ClaudeSessionState {
+  sessionId: string
+  state: ClaudeState
+  /** Claude pronto para receber texto (hook SessionStart ou reserva). */
+  ready: boolean
+  hadPrompt: boolean
+  notificationType: string | null
+}
+
+export interface PromptHistoryEntry {
+  ts: number
+  projectId: string
+  text: string
 }
 
 export const IPC = {
@@ -267,7 +300,14 @@ export const IPC = {
   vaultProjectNotes: 'vault:project-notes',
   vaultSummary: 'vault:summary',
   vaultChanged: 'vault:changed',
-  vaultOpenObsidian: 'vault:open-obsidian'
+  vaultOpenObsidian: 'vault:open-obsidian',
+  vaultToggleTask: 'vault:toggle-task',
+  claudeStates: 'claude:states',
+  claudeState: 'claude:state',
+  notifyShow: 'notify:show',
+  notifyClick: 'notify:click',
+  promptHistory: 'prompt:history',
+  promptSave: 'prompt:save'
 } as const
 
 export interface CockpitApi {
@@ -338,5 +378,19 @@ export interface CockpitApi {
     summary(): Promise<VaultSummary>
     onChanged(cb: (change: VaultChange) => void): () => void
     openInObsidian(path: string): void
+    /** Marca/desmarca a tarefa da linha `line` (1-based, do corpo da nota). */
+    toggleTask(path: string, line: number, checked: boolean): Promise<boolean>
+  }
+  claude: {
+    states(): Promise<ClaudeSessionState[]>
+    onState(cb: (s: ClaudeSessionState) => void): () => void
+  }
+  notify: {
+    show(title: string, body: string, tag: string): void
+    onClick(cb: (tag: string) => void): () => void
+  }
+  prompts: {
+    history(notePath: string): Promise<PromptHistoryEntry[]>
+    save(notePath: string, entry: PromptHistoryEntry): Promise<PromptHistoryEntry[]>
   }
 }

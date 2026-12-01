@@ -1860,3 +1860,201 @@ input {
   background: var(--panel-header);
   font-weight: 600;
 }
+
+/* ---------- Etapa 6: Claude ---------- */
+
+.wait-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 3px rgba(245, 181, 71, 0.18);
+  flex: none;
+}
+.badge-wait {
+  background: var(--warn);
+  color: var(--bg);
+}
+
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.check-row input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+/* Checklist clicável no Vault */
+.md-check.clickable {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  line-height: inherit;
+  color: var(--muted-2);
+  cursor: pointer;
+}
+.md-task.done .md-check.clickable {
+  color: var(--ok);
+}
+.md-check.clickable:hover {
+  color: var(--accent);
+}
+
+.implement-btn {
+  margin-top: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #0f2328;
+  border: 1px solid #1f4650;
+  color: var(--accent);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font: 600 12px var(--font-ui);
+}
+.implement-btn:hover {
+  border-color: var(--accent);
+}
+
+/* Modal de prompt */
+.prompt-modal {
+  width: 720px;
+}
+.prompt-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.prompt-heading {
+  font: 600 16px var(--font-display);
+  color: var(--text-strong);
+}
+.prompt-origin {
+  font: 400 11px var(--font-mono);
+  color: var(--muted-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prompt-origin span {
+  color: var(--accent);
+}
+.prompt-choices {
+  display: grid;
+  grid-template-columns: 160px 1fr auto;
+  gap: 14px;
+  align-items: start;
+}
+.prompt-choices select.input {
+  font-family: var(--font-mono);
+  width: 100%;
+}
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.seg button {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: 500 11px var(--font-ui);
+  white-space: nowrap;
+}
+.seg button:hover {
+  color: var(--text);
+}
+.seg button.on {
+  background: var(--raised);
+  color: var(--text);
+  border-color: var(--accent);
+}
+.prompt-hint {
+  text-transform: none;
+  letter-spacing: 0;
+  font: 400 11px var(--font-ui);
+  color: var(--faint);
+  margin-left: 6px;
+}
+.prompt-regen {
+  margin-left: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.prompt-text {
+  resize: vertical;
+  min-height: 180px;
+  line-height: 1.55;
+  font-size: 12px;
+}
+.prompt-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+.prompt-options label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.prompt-options input {
+  accent-color: var(--accent);
+}
+.prompt-options input:disabled + * {
+  opacity: 0.5;
+}
+.prompt-history ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.prompt-history li button {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: var(--text-soft);
+  font-size: 11px;
+}
+.prompt-history li button:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.ph-when {
+  flex: none;
+  font-family: var(--font-mono);
+  color: var(--faint);
+}
+.ph-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prompt-foot-hint {
+  margin-right: auto;
+  align-self: center;
+  font: 400 11px var(--font-mono);
+  color: var(--faint);
+}

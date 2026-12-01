@@ -18,6 +18,8 @@ interface Props {
   /** Resolve o alvo de um wikilink para o caminho da nota (ou null se não existir). */
   resolveLink: (target: string) => string | null
   onOpenNote: (path: string) => void
+  /** Clique numa caixa de tarefa: linha (1-based, no corpo) e novo estado. */
+  onToggleTask?: (line: number, checked: boolean) => void
 }
 
 // [[alvo#seção|alias]], ![[embed]] ou #tag
@@ -27,7 +29,7 @@ function isExternal(url: string): boolean {
   return /^https?:\/\//i.test(url)
 }
 
-export function Markdown({ body, resolveLink, onOpenNote }: Props): React.JSX.Element {
+export function Markdown({ body, resolveLink, onOpenNote, onToggleTask }: Props): React.JSX.Element {
   const tree = useMemo(() => processor.parse(body) as Root, [body])
 
   const renderText = (value: string, key: string): React.ReactNode[] => {
@@ -140,11 +142,25 @@ export function Markdown({ body, resolveLink, onOpenNote }: Props): React.JSX.El
         if (typeof node.checked === 'boolean') {
           // Item de checklist: o conteúdo do primeiro parágrafo fica na mesma linha.
           const [first, ...rest] = node.children
+          const line = node.position?.start.line
+          const checked = node.checked
           return (
-            <li className={`md-task ${node.checked ? 'done' : ''}`}>
-              <span className="md-check" aria-label={node.checked ? 'concluída' : 'pendente'}>
-                {node.checked ? '☑' : '☐'}
-              </span>
+            <li className={`md-task ${checked ? 'done' : ''}`}>
+              {onToggleTask && line ? (
+                <button
+                  className="md-check clickable"
+                  role="checkbox"
+                  aria-checked={checked}
+                  aria-label={checked ? 'Desmarcar tarefa' : 'Marcar tarefa como concluída'}
+                  onClick={() => onToggleTask(line, !checked)}
+                >
+                  {checked ? '☑' : '☐'}
+                </button>
+              ) : (
+                <span className="md-check" aria-label={checked ? 'concluída' : 'pendente'}>
+                  {checked ? '☑' : '☐'}
+                </span>
+              )}
               <span className="md-task-body">
                 {first?.type === 'paragraph' ? renderChildren(first.children, `${key}.p`) : first ? render(first, `${key}.f`) : null}
                 {rest.length > 0 && renderChildren(rest, `${key}.r`)}

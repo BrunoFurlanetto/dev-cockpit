@@ -10,6 +10,8 @@ interface Props {
   projectId: string
   kind: SessionKind
   continueConversation?: boolean
+  claudeSessionId?: string
+  resume?: boolean
   commandId?: CommandId
   visible: boolean
   accent: string
@@ -44,7 +46,7 @@ function themeFor(accent: string): ITheme {
   }
 }
 
-export function TerminalPane({ projectId, kind, continueConversation, commandId, visible, accent, onCreated, onExit, onError }: Props): React.JSX.Element {
+export function TerminalPane({ projectId, kind, continueConversation, claudeSessionId, resume, commandId, visible, accent, onCreated, onExit, onError }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -107,7 +109,7 @@ export function TerminalPane({ projectId, kind, continueConversation, commandId,
     let detach: (() => void) | null = null
 
     window.cockpit.pty
-      .create({ projectId, kind, cols: term.cols, rows: term.rows, continueConversation, commandId })
+      .create({ projectId, kind, cols: term.cols, rows: term.rows, continueConversation, claudeSessionId, resume, commandId })
       .then((info) => {
         if (disposed) {
           window.cockpit.pty.kill(info.id)

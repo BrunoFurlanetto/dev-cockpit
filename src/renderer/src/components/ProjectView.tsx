@@ -9,7 +9,9 @@ import {
   type SavedTerminal,
   type SessionKind,
   type VaultChange,
-  type VaultIndex
+  type VaultIndex,
+  type VaultNote,
+  type ClaudeSessionState
 } from '@shared/ipc'
 import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
@@ -32,6 +34,20 @@ interface Session {
   ptyId?: string
   /** URL local detectada na saída (abas de comando). */
   url?: string
+  /** Id da conversa do Claude desta aba. */
+  claudeSessionId?: string
+  /** Abrir com `--resume claudeSessionId`. */
+  resume?: boolean
+  /** A conversa já recebeu prompt (dá para retomar). */
+  hadPrompt?: boolean
+  /** Prompt a colar assim que o Claude estiver pronto. */
+  pendingPrompt?: string
+}
+
+export interface ClaudeTab {
+  sessionId: string
+  title: string
+  exited: boolean
 }
 
 interface Props {
@@ -52,7 +68,20 @@ interface Props {
   vaultIndex: VaultIndex | null
   vaultChange: VaultChange | null
   onOpenSettings: () => void
+  claudeStates: Record<string, ClaudeSessionState>
+  /** Sessões do Claude desta aba de projeto (para o modal de prompt e os avisos). */
+  onClaudeTabs: (tabs: ClaudeTab[]) => void
+  onImplement: (note: VaultNote) => void
 }
+
+/** Cola texto no terminal (bracketed paste) e envia com Enter. */
+function pasteAndSubmit(ptyId: string, text: string): void {
+  window.cockpit.pty.write(ptyId, `\x1b[200~${text.replace(/\r\n/g, '\n')}\x1b[201~`)
+  setTimeout(() => window.cockpit.pty.write(ptyId, '\r'), 250)
+}
+
+/** Depois deste tempo sem o hook SessionStart, cola o prompt mesmo assim. */
+const READY_FALLBACK_MS = 20_000
 
 const MIN_TERMINAL = 420
 const MIN_RIGHT = 280
@@ -78,7 +107,10 @@ export function ProjectView(props: Props): React.JSX.Element {
     onCommandsChange,
     vaultIndex,
     vaultChange,
-    onOpenSettings
+    onOpenSettings,
+    claudeStates,
+    onClaudeTabs,
+    onImplement
   } = props
   const [vaultRequest, setVaultRequest] = useState<{ path: string; nonce: number } | undefined>(undefined)
   const nextKey = useRef(1)
@@ -91,7 +123,9 @@ export function ProjectView(props: Props): React.JSX.Element {
       cwd: project.path,
       exited: false,
       pending: t.kind === 'claude',
-      continueConversation: false
+      continueConversation: false,
+      claudeSessionId: t.kind === 'claude' ? t.sessionId : undefined,
+      hadPrompt: t.kind === 'claude' ? Boolean(t.hadPrompt) : undefined
     }))
   )
   const [current, setCurrent] = useState<number | null>(() => {
@@ -101,14 +135,79 @@ export function ProjectView(props: Props): React.JSX.Element {
   })
 
   const addSession = useCallback(
-    (kind: SessionKind) => {
+    (kind: SessionKind, pendingPrompt?: string) => {
       const key = nextKey.current++
       const title = kind === 'claude' ? claudeTitle(project.name) : 'pwsh'
-      setSessions((s) => [...s, { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false }])
+      const claudeSessionId = kind === 'claude' ? crypto.randomUUID() : undefined
+      setSessions((s) => [
+        ...s,
+        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt }
+      ])
       setCurrent(key)
     },
     [project.name, project.path]
   )
+
+  // ---------- Claude: estados, avisos e prompts ----------
+
+  const isWaiting = (s: Session): boolean => {
+    const st = s.claudeSessionId ? claudeStates[s.claudeSessionId] : undefined
+    return !s.exited && (st?.state === 'waiting' || st?.state === 'approval')
+  }
+
+  // hadPrompt vem dos hooks (UserPromptSubmit).
+  useEffect(() => {
+    setSessions((list) => {
+      let changed = false
+      const next = list.map((s) => {
+        const st = s.claudeSessionId ? claudeStates[s.claudeSessionId] : undefined
+        if (st?.hadPrompt && !s.hadPrompt) {
+          changed = true
+          return { ...s, hadPrompt: true }
+        }
+        return s
+      })
+      return changed ? next : list
+    })
+  }, [claudeStates])
+
+  // Prompt pendente: cola quando o Claude estiver pronto (hook SessionStart) ou após o tempo de reserva.
+  useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = []
+    for (const s of sessions) {
+      if (!s.pendingPrompt || !s.ptyId || s.exited) continue
+      const st = s.claudeSessionId ? claudeStates[s.claudeSessionId] : undefined
+      const send = (): void => {
+        setSessions((list) => {
+          const cur = list.find((x) => x.key === s.key)
+          if (!cur?.pendingPrompt || !cur.ptyId) return list
+          pasteAndSubmit(cur.ptyId, cur.pendingPrompt)
+          return list.map((x) => (x.key === s.key ? { ...x, pendingPrompt: undefined } : x))
+        })
+      }
+      if (st?.ready) send()
+      else timers.push(setTimeout(send, READY_FALLBACK_MS))
+    }
+    return () => timers.forEach(clearTimeout)
+  }, [sessions, claudeStates])
+
+  // Informa ao App as abas do Claude deste projeto.
+  const claudeTabsCb = useRef(onClaudeTabs)
+  claudeTabsCb.current = onClaudeTabs
+  const claudeTabsKey = sessions
+    .filter((s) => s.kind === 'claude' && s.claudeSessionId && !s.pending)
+    .map((s) => `${s.claudeSessionId}|${s.title}|${s.exited}`)
+    .join(';')
+  useEffect(() => {
+    claudeTabsCb.current(
+      claudeTabsKey
+        ? claudeTabsKey.split(';').map((x) => {
+            const [sessionId, title, exited] = x.split('|')
+            return { sessionId, title, exited: exited === 'true' }
+          })
+        : []
+    )
+  }, [claudeTabsKey])
 
   // ---------- Comandos do projeto ----------
 
@@ -222,7 +321,11 @@ export function ProjectView(props: Props): React.JSX.Element {
     const alive = sessions.filter((s) => !s.exited && s.kind !== 'command')
     const idx = alive.findIndex((s) => s.key === current)
     sessionsCb.current(
-      alive.map((s) => ({ kind: s.kind as SavedTerminal['kind'] })),
+      alive.map((s) =>
+        s.kind === 'claude' && s.claudeSessionId
+          ? { kind: 'claude' as const, sessionId: s.claudeSessionId, hadPrompt: Boolean(s.hadPrompt) }
+          : { kind: s.kind as SavedTerminal['kind'] }
+      ),
       Math.max(0, idx)
     )
   }, [sessions, current])
@@ -336,6 +439,18 @@ export function ProjectView(props: Props): React.JSX.Element {
     else if (request.type === 'note') {
       setLayout({ rightHidden: false, vaultCollapsed: false })
       setVaultRequest({ path: request.path, nonce: request.nonce })
+    } else if (request.type === 'prompt') {
+      if (request.target === 'new') addSession('claude', request.text)
+      else {
+        const s = sessions.find((x) => x.claudeSessionId === request.target && !x.exited)
+        if (s?.ptyId) {
+          setCurrent(s.key)
+          pasteAndSubmit(s.ptyId, request.text)
+        } else addSession('claude', request.text)
+      }
+    } else if (request.type === 'focusSession') {
+      const s = sessions.find((x) => x.claudeSessionId === request.sessionId)
+      if (s) setCurrent(s.key)
     }
   }, [request, commands, runCommand, addSession, setLayout, layout.rightHidden])
 
@@ -385,6 +500,16 @@ export function ProjectView(props: Props): React.JSX.Element {
                 >
                   {s.title}
                   {s.exited && <span className="badge">ENCERRADO</span>}
+                  {isWaiting(s) && (
+                    <span
+                      className="badge badge-wait"
+                      title={
+                        claudeStates[s.claudeSessionId!]?.state === 'approval' ? 'Claude pedindo aprovação' : 'Claude terminou e espera você'
+                      }
+                    >
+                      AGUARDANDO
+                    </span>
+                  )}
                   <span
                     role="button"
                     tabIndex={-1}
@@ -449,21 +574,48 @@ export function ProjectView(props: Props): React.JSX.Element {
                   <span className="label" style={{ color: 'var(--accent)' }}>
                     Sessão do Claude restaurada
                   </span>
-                  <p>Retomar a última conversa deste projeto ou começar uma nova?</p>
-                  <div className="row">
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => update(s.key, { pending: false, continueConversation: true })}
-                    >
-                      continuar conversa
-                    </button>
-                    <button className="btn" onClick={() => update(s.key, { pending: false, continueConversation: false })}>
-                      nova conversa
-                    </button>
-                  </div>
-                  <span className="hint">
-                    continuar executa <code>claude --continue</code> na pasta do projeto
-                  </span>
+                  {s.claudeSessionId && !s.hadPrompt ? (
+                    <>
+                      <p>Esta aba não chegou a ter conversa. Começar uma sessão nova?</p>
+                      <div className="row">
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => update(s.key, { pending: false, claudeSessionId: crypto.randomUUID(), resume: false })}
+                        >
+                          iniciar sessão
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p>{s.claudeSessionId ? 'Retomar a conversa desta aba ou começar uma nova?' : 'Retomar a última conversa deste projeto ou começar uma nova?'}</p>
+                      <div className="row">
+                        <button
+                          className="btn btn-primary"
+                          onClick={() =>
+                            update(
+                              s.key,
+                              s.claudeSessionId ? { pending: false, resume: true } : { pending: false, continueConversation: true }
+                            )
+                          }
+                        >
+                          continuar conversa
+                        </button>
+                        <button
+                          className="btn"
+                          onClick={() =>
+                            update(s.key, { pending: false, continueConversation: false, resume: false, hadPrompt: false, claudeSessionId: crypto.randomUUID() })
+                          }
+                        >
+                          nova conversa
+                        </button>
+                      </div>
+                      <span className="hint">
+                        continuar executa{' '}
+                        <code>{s.claudeSessionId ? `claude --resume ${s.claudeSessionId.slice(0, 8)}…` : 'claude --continue'}</code> na pasta do projeto
+                      </span>
+                    </>
+                  )}
                 </div>
               ) : (
                 <TerminalPane
@@ -471,6 +623,8 @@ export function ProjectView(props: Props): React.JSX.Element {
                   projectId={project.id}
                   kind={s.kind}
                   continueConversation={s.continueConversation}
+                  claudeSessionId={s.claudeSessionId}
+                  resume={s.resume}
                   commandId={s.commandId}
                   accent={accent}
                   visible={active && s.key === current}
@@ -517,6 +671,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                 onToggleCollapse={() => setLayout({ vaultCollapsed: !layout.vaultCollapsed })}
                 onOpenSettings={onOpenSettings}
                 openRequest={vaultRequest}
+                onImplement={onImplement}
               />
 
               {bothOpen ? (

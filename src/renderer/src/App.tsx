@@ -11,12 +11,15 @@ import type {
   TimeSummary,
   VaultChange,
   VaultIndex,
-  VaultSummary
+  VaultNote,
+  VaultSummary,
+  ClaudeSessionState
 } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
 import { Setup } from './components/Setup'
 import { Home } from './components/Home'
-import { ProjectView } from './components/ProjectView'
+import { ProjectView, type ClaudeTab } from './components/ProjectView'
+import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './components/PromptDialog'
 import { Toast } from './components/Toast'
 import { Palette, type PaletteItem } from './components/Palette'
 import type { ProjectRequest, ProjectRequestBody } from './requests'
@@ -54,6 +57,9 @@ export function App(): React.JSX.Element {
   const [vaultIndex, setVaultIndex] = useState<VaultIndex | null>(null)
   const [vaultSummary, setVaultSummary] = useState<VaultSummary | null>(null)
   const [vaultChange, setVaultChange] = useState<VaultChange | null>(null)
+  const [claudeStates, setClaudeStates] = useState<Record<string, ClaudeSessionState>>({})
+  const [claudeTabs, setClaudeTabs] = useState<Record<string, ClaudeTab[]>>({})
+  const [promptNote, setPromptNote] = useState<{ note: VaultNote; projectId: string } | null>(null)
 
   useEffect(() => {
     const load = (): void => {
@@ -223,6 +229,11 @@ export function App(): React.JSX.Element {
     const next = openTabs.filter((t) => t.id !== id)
     delete terminals.current[id]
     delete restoreInfo.current[id]
+    setClaudeTabs((m) => {
+      const { [id]: _gone, ...rest } = m
+      void _gone
+      return rest
+    })
     setOpenTabs(next)
     if (active === id) setActive(next[Math.max(0, idx - 1)]?.id ?? 'home')
   }
@@ -260,6 +271,46 @@ export function App(): React.JSX.Element {
   const activeProject = openTabs.find((t) => t.id === active)
   const timer = activeProject && !showSetup ? { name: activeProject.name, seconds: time.today[activeProject.id] ?? 0 } : null
 
+  // ---------- Claude: estados das sessões e avisos ----------
+
+  const claudeTabsRef = useRef(claudeTabs)
+  claudeTabsRef.current = claudeTabs
+  const configRef = useRef(config)
+  configRef.current = config
+  const projectsRef = useRef(projects)
+  projectsRef.current = projects
+
+  useEffect(() => {
+    void window.cockpit.claude.states().then((list) => setClaudeStates(Object.fromEntries(list.map((s) => [s.sessionId, s]))))
+    return window.cockpit.claude.onState((s) => {
+      setClaudeStates((prev) => {
+        const before = prev[s.sessionId]?.state
+        const waitingNow = s.state === 'waiting' || s.state === 'approval'
+        const waitingBefore = before === 'waiting' || before === 'approval'
+        if (waitingNow && !waitingBefore && configRef.current?.notifications) {
+          const pid = Object.entries(claudeTabsRef.current).find(([, tabs]) => tabs.some((t) => t.sessionId === s.sessionId))?.[0]
+          // Notifica só se você não está olhando para aquela sessão.
+          if (pid && (!document.hasFocus() || activeRef.current !== pid)) {
+            const name = projectsRef.current?.find((p) => p.id === pid)?.name ?? pid
+            window.cockpit.notify.show(
+              `Claude esperando você · ${name}`,
+              s.state === 'approval' ? 'Pedindo aprovação para continuar.' : 'Terminou de responder.',
+              `${pid}::${s.sessionId}`
+            )
+          }
+        }
+        return { ...prev, [s.sessionId]: s }
+      })
+    })
+  }, [])
+
+  const waitingProjects = new Set<string>()
+  for (const [pid, tabs] of Object.entries(claudeTabs)) {
+    if (tabs.some((t) => !t.exited && (claudeStates[t.sessionId]?.state === 'waiting' || claudeStates[t.sessionId]?.state === 'approval'))) {
+      waitingProjects.add(pid)
+    }
+  }
+
   // ---------- Paleta de comandos ----------
 
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -276,6 +327,44 @@ export function App(): React.JSX.Element {
   const onCommandsChange = useCallback((projectId: string, commands: ProjectCommand[], running: CommandId[]) => {
     setProjectCommands((m) => ({ ...m, [projectId]: { commands, running } }))
   }, [])
+
+  // Clique na notificação do Windows: foca o projeto e a sessão.
+  useEffect(
+    () =>
+      window.cockpit.notify.onClick((tag) => {
+        const [pid, sid] = tag.split('::')
+        if (!pid) return
+        setSettingsOpen(false)
+        setActive(pid)
+        if (sid) sendRequest(pid, { type: 'focusSession', sessionId: sid })
+      }),
+    [sendRequest]
+  )
+
+  const sessionsForPrompt: Record<string, ClaudeSessionRef[]> = {}
+  for (const [pid, tabs] of Object.entries(claudeTabs)) {
+    const alive = tabs.filter((t) => !t.exited)
+    sessionsForPrompt[pid] = alive.map((t, i) => ({
+      sessionId: t.sessionId,
+      title: alive.length > 1 ? `${t.title} #${i + 1}` : `${t.title} (atual)`
+    }))
+  }
+
+  const sendPrompt = (projectId: string, target: PromptTarget, text: string): void => {
+    const isOpen = openTabs.some((t) => t.id === projectId)
+    setSettingsOpen(false)
+    if (!isOpen) {
+      const p = projects?.find((x) => x.id === projectId)
+      if (!p) return
+      // Abre sem a sessão automática: a sessão nova recebe o prompt.
+      restoreInfo.current[projectId] = { terminals: [] }
+      openProject(p)
+      sendRequest(projectId, { type: 'prompt', target: 'new', text })
+      return
+    }
+    setActive(projectId)
+    sendRequest(projectId, { type: 'prompt', target, text })
+  }
 
   // Ctrl K abre a paleta em qualquer lugar (inclusive com o foco no terminal).
   useEffect(() => {
@@ -405,6 +494,7 @@ export function App(): React.JSX.Element {
         onClose={closeProject}
         onSettings={() => setSettingsOpen(true)}
         onPalette={screen === 'main' ? () => setPaletteOpen(true) : undefined}
+        waiting={waitingProjects}
       />
 
       <div className="app-body">
@@ -454,11 +544,28 @@ export function App(): React.JSX.Element {
                   vaultIndex={vaultIndex}
                   vaultChange={vaultChange}
                   onOpenSettings={() => setSettingsOpen(true)}
+                  claudeStates={claudeStates}
+                  onClaudeTabs={(tabs) => setClaudeTabs((m) => ({ ...m, [p.id]: tabs }))}
+                  onImplement={(note) => setPromptNote({ note, projectId: p.id })}
                   onCommandsChange={(commands, running) => onCommandsChange(p.id, commands, running)}
                 />
               </div>
             ))}
           </>
+        )}
+
+        {promptNote && projects && (
+          <PromptDialog
+            note={promptNote.note}
+            projects={[...projects].sort((a, b) => {
+              const rank = (x: ProjectInfo): number => (x.id === promptNote.projectId ? 0 : openTabs.some((t) => t.id === x.id) ? 1 : 2)
+              return rank(a) - rank(b) || a.name.localeCompare(b.name, 'pt-BR')
+            })}
+            defaultProjectId={promptNote.projectId}
+            sessionsByProject={sessionsForPrompt}
+            onSend={sendPrompt}
+            onClose={() => setPromptNote(null)}
+          />
         )}
 
         {paletteOpen && (

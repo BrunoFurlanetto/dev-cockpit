@@ -3,7 +3,8 @@ import {
   DEFAULT_LAYOUT,
   type InitialState,
   type PanelLayout,
-  type SavedSession
+  type SavedSession,
+  type PromptHistoryEntry
 } from '@shared/ipc'
 
 export interface WindowState {
@@ -24,6 +25,8 @@ interface StateSchema {
   time: Record<string, Record<string, number>>
   /** Comandos personalizados por projeto. */
   customCommands: Record<string, CustomCommand[]>
+  /** Prompts enviados ao Claude, por nota do vault. */
+  promptHistory: Record<string, PromptHistoryEntry[]>
 }
 
 export interface CustomCommand {
@@ -37,10 +40,12 @@ let instance: Store<StateSchema> | null = null
 function store(): Store<StateSchema> {
   instance ??= new Store<StateSchema>({
     name: 'state',
-    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {} }
+    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {} }
   })
   return instance
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const isId = (v: unknown): v is string =>
   typeof v === 'string' && v.length > 0 && v.length < 256 && !/[\\/]/.test(v)
@@ -65,7 +70,14 @@ export function sanitizeSession(input: unknown): SavedSession | null {
       terminals[id] = list
         .filter((t) => t && (t.kind === 'claude' || t.kind === 'shell'))
         .slice(0, 20)
-        .map((t) => ({ kind: t.kind as 'claude' | 'shell' }))
+        .map((t) => {
+          const out: SavedSession['terminals'][string][number] = { kind: t.kind as 'claude' | 'shell' }
+          if (t.kind === 'claude' && typeof t.sessionId === 'string' && UUID_RE.test(t.sessionId)) {
+            out.sessionId = t.sessionId
+            out.hadPrompt = Boolean(t.hadPrompt)
+          }
+          return out
+        })
     }
     const cur = raw.currentTerminal?.[id]
     if (typeof cur === 'number') currentTerminal[id] = clamp(cur, 0, 19, 0)
@@ -155,4 +167,22 @@ export function getCustomCommands(projectId: string): CustomCommand[] {
 export function setCustomCommands(projectId: string, list: CustomCommand[]): void {
   if (!isId(projectId)) return
   store().set('customCommands', { ...store().get('customCommands'), [projectId]: list })
+}
+
+// ---------- Histórico de prompts por nota ----------
+
+const MAX_PROMPTS_PER_NOTE = 20
+
+export function getPromptHistory(notePath: string): PromptHistoryEntry[] {
+  return store().get('promptHistory')[notePath] ?? []
+}
+
+export function savePrompt(notePath: unknown, entry: unknown): PromptHistoryEntry[] {
+  if (typeof notePath !== 'string' || !notePath.endsWith('.md') || notePath.length > 1024) return []
+  const e = entry as Partial<PromptHistoryEntry> | null
+  if (!e || typeof e.text !== 'string' || !e.text.trim() || typeof e.projectId !== 'string') return getPromptHistory(notePath)
+  const clean: PromptHistoryEntry = { ts: Date.now(), projectId: e.projectId.slice(0, 256), text: e.text.slice(0, 50_000) }
+  const list = [clean, ...getPromptHistory(notePath)].slice(0, MAX_PROMPTS_PER_NOTE)
+  store().set('promptHistory', { ...store().get('promptHistory'), [notePath]: list })
+  return list
 }

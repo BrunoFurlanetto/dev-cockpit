@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification, screen, shell } from 'electron'
 import { IPC, type AppConfig, type ContainerAction, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
 import { getConfig, isConfigured, setConfig } from './config'
 import { listProjects, resolveProjectPath } from './projects'
@@ -25,13 +25,27 @@ import {
   searchVault,
   setVaultProjects,
   startVault,
-  stopVault
+  stopVault,
+  toggleTask
 } from './vault'
+import {
+  claudeArgs,
+  getSessionStates,
+  isSessionId,
+  registerSession,
+  sessionExited,
+  sessionInput,
+  sessionOutput,
+  startClaudeHooks,
+  stopClaudeHooks
+} from './claudeHooks'
 import { killAll, killSession, resizeSession, shellName, spawnSession, writeSession } from './pty'
 import {
   clearSession,
   getInitialState,
+  getPromptHistory,
   getWindowState,
+  savePrompt,
   saveSession,
   saveWindowState,
   setLayout,
@@ -49,6 +63,8 @@ import {
 } from './time'
 
 let mainWindow: BrowserWindow | null = null
+/** pty → id da conversa do Claude (para limpar o aviso quando o usuário digita). */
+const ptyClaude = new Map<string, string>()
 
 // Permite isolar os dados do app (testes automatizados, perfis separados).
 if (process.env['COCKPIT_USER_DATA']) app.setPath('userData', process.env['COCKPIT_USER_DATA'])
@@ -178,8 +194,14 @@ function registerIpc(): void {
     const kind = opts.kind === 'claude' || opts.kind === 'command' ? opts.kind : 'shell'
     let command: string | undefined
     let title: string
+    let claudeId: string | null = null
     if (kind === 'claude') {
-      command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '')
+      if (isSessionId(opts.claudeSessionId)) {
+        claudeId = opts.claudeSessionId
+        command = cfg.claudeCommand + claudeArgs(claudeId, Boolean(opts.resume))
+      } else {
+        command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '')
+      }
       title = `claude · ${opts.projectId}`
     } else if (kind === 'command') {
       // Só comandos detectados no projeto ou cadastrados pelo usuário.
@@ -190,7 +212,24 @@ function registerIpc(): void {
     } else {
       title = shellName()
     }
-    const id = spawnSession({ kind, cwd, cols: Number(opts.cols), rows: Number(opts.rows), command, owner: e.sender })
+    if (claudeId) registerSession(claudeId, Boolean(opts.resume))
+    const sid = claudeId
+    const id = spawnSession({
+      kind,
+      cwd,
+      cols: Number(opts.cols),
+      rows: Number(opts.rows),
+      command,
+      owner: e.sender,
+      onOutput: sid ? (bytes) => sessionOutput(sid, bytes) : undefined,
+      onExit: sid
+        ? () => {
+            sessionExited(sid)
+            for (const [p, s] of ptyClaude) if (s === sid) ptyClaude.delete(p)
+          }
+        : undefined
+    })
+    if (sid) ptyClaude.set(id, sid)
     return { id, title, cwd }
   })
 
@@ -198,6 +237,8 @@ function registerIpc(): void {
     if (typeof id === 'string' && typeof data === 'string') {
       writeSession(id, data)
       registerInput()
+      const sid = ptyClaude.get(id)
+      if (sid) sessionInput(sid)
     }
   })
   ipcMain.on(IPC.ptyResize, (_e, id: string, cols: number, rows: number) => {
@@ -268,6 +309,29 @@ function registerIpc(): void {
   ipcMain.handle(IPC.vaultProjectNotes, (_e, id: unknown) => getProjectNotes(pid(id)))
   ipcMain.handle(IPC.vaultSummary, () => getVaultSummary())
   ipcMain.on(IPC.vaultOpenObsidian, (_e, p: unknown) => openInObsidian(str(p)))
+  ipcMain.handle(IPC.vaultToggleTask, (_e, p: unknown, line: unknown, checked: unknown) =>
+    toggleTask(str(p), Number(line), Boolean(checked))
+  )
+
+  // Claude: estado das sessões, notificações e histórico de prompts.
+  ipcMain.handle(IPC.claudeStates, () => getSessionStates())
+  ipcMain.on(IPC.notifyShow, (e, title: unknown, body: unknown, tag: unknown) => {
+    if (!Notification.isSupported()) return
+    const n = new Notification({ title: str(title).slice(0, 120), body: str(body).slice(0, 300), silent: false })
+    const sender = e.sender
+    n.on('click', () => {
+      const win = BrowserWindow.fromWebContents(sender)
+      if (win) {
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+      }
+      if (!sender.isDestroyed()) sender.send(IPC.notifyClick, str(tag))
+    })
+    n.show()
+  })
+  ipcMain.handle(IPC.promptHistory, (_e, p: unknown) => getPromptHistory(str(p)))
+  ipcMain.handle(IPC.promptSave, (_e, p: unknown, entry: unknown) => savePrompt(p, entry))
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -281,9 +345,13 @@ if (!gotLock) {
     }
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     app.setAppUserModelId('dev.cockpit')
     registerIpc()
+    // Antes da janela: o arquivo de hooks precisa existir quando a primeira sessão do Claude abrir.
+    await startClaudeHooks((s) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.claudeState, s)
+    }).catch(() => undefined)
     startTimeTracking((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.timeChanged, s)
     })
@@ -302,6 +370,7 @@ if (!gotLock) {
   app.on('before-quit', () => {
     stopTimeTracking()
     stopDocker()
+    stopClaudeHooks()
     void stopVault()
     killAll()
   })

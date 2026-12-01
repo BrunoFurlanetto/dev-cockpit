@@ -15,6 +15,7 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
   const [vaultDir, setVaultDir] = useState(initial?.vaultDir ?? '')
   const [claudeCommand, setClaudeCommand] = useState(initial?.claudeCommand ?? 'claude')
   const [accent, setAccent] = useState(initial?.accent ?? ACCENTS[0])
+  const [notifications, setNotifications] = useState(initial?.notifications ?? false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -31,7 +32,7 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
     setSaving(true)
     setError('')
     try {
-      const cfg = await window.cockpit.config.set({ projectsDir, vaultDir, claudeCommand, accent })
+      const cfg = await window.cockpit.config.set({ projectsDir, vaultDir, claudeCommand, accent, notifications })
       onSaved(cfg)
     } catch {
       setError('Não foi possível salvar a configuração.')
@@ -109,6 +110,14 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
             />
             <span className="field-hint">Executado no PowerShell, na pasta do projeto, ao abrir uma sessão do Claude.</span>
           </div>
+
+          <label className="check-row">
+            <input type="checkbox" checked={notifications} onChange={(e) => setNotifications(e.target.checked)} />
+            <span>
+              Notificação do Windows quando o Claude esperar você
+              <span className="field-hint"> · só quando a janela estiver fora de foco ou a sessão for de outro projeto</span>
+            </span>
+          </label>
 
           <div className="field">
             <span className="label">Acento</span>

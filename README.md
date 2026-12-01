@@ -132,6 +132,6 @@ scripts/       Icon generator
 build/         Installer resources (icon)
 ```
 
-## Author
+## License
 
-Bruno Furlanetto
+[MIT](LICENSE) © 2026 Bruno Furlanetto

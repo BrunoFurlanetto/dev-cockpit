@@ -68,6 +68,9 @@ import {
   clearSession,
   getInitialState,
   getPromptHistory,
+  getTodos,
+  saveTodos,
+  todoCounts,
   getWindowState,
   savePrompt,
   saveSession,
@@ -402,6 +405,11 @@ function registerIpc(): void {
   ipcMain.on(IPC.browserOpen, (_e, url: unknown) => openBrowser(typeof url === 'string' && url ? url : undefined))
   ipcMain.handle(IPC.browserExtensions, () => getExtensionStatus())
   ipcMain.handle(IPC.cdpInfo, () => cdpAtStartup)
+
+  // To-do por projeto.
+  ipcMain.handle(IPC.todosGet, (_e, id: unknown) => getTodos(id))
+  ipcMain.handle(IPC.todosSet, (_e, id: unknown, items: unknown) => saveTodos(id, items))
+  ipcMain.handle(IPC.todosCounts, () => todoCounts())
   const fromBrowser = (handler: (...args: unknown[]) => void) => (e: Electron.IpcMainEvent, ...args: unknown[]) => {
     if (isBrowserWindow(e.sender)) handler(...args)
   }

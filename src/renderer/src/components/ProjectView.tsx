@@ -20,6 +20,7 @@ import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
 import { CommandStrip, type CommandState } from './CommandStrip'
 import { VaultPanel } from './VaultPanel'
+import { TodoPanel } from './TodoPanel'
 import { ReviewView } from './ReviewView'
 import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
 import { Toast } from './Toast'
@@ -507,6 +508,32 @@ export function ProjectView(props: Props): React.JSX.Element {
 
   const currentSession = sessions.find((s) => s.key === current)
 
+  // ---------- Painel de baixo: Docker / To-do ----------
+
+  const [todoPending, setTodoPending] = useState<number | null>(null)
+  useEffect(() => {
+    void window.cockpit.todos.get(project.id).then((l) => setTodoPending(l.filter((t) => !t.done).length))
+  }, [project.id])
+  const usesDocker = project.composeFile !== null || (docker?.projects[project.id]?.total ?? 0) > 0
+  // Escolha salva no layout; sem escolha, Docker para quem usa Docker e To-do para o resto.
+  const bottomTab: 'docker' | 'todo' = layout.bottomTab ?? (usesDocker ? 'docker' : 'todo')
+  const bottomTabs = (
+    <div className="panel-tabs" role="tablist" aria-label="Painel">
+      {(['docker', 'todo'] as const).map((t) => (
+        <button
+          key={t}
+          role="tab"
+          aria-selected={bottomTab === t}
+          className={`panel-tab ${bottomTab === t ? 'active' : ''}`}
+          onClick={() => setLayout({ bottomTab: t, dockerCollapsed: false })}
+        >
+          {t === 'docker' ? 'Docker' : 'To-do'}
+          {t === 'todo' && todoPending ? <span className="tab-count">{todoPending}</span> : null}
+        </button>
+      ))}
+    </div>
+  )
+
   // Pedidos da paleta de comandos.
   const lastNonce = useRef(0)
   useEffect(() => {
@@ -803,15 +830,27 @@ export function ProjectView(props: Props): React.JSX.Element {
                 <div className="split-gap" />
               )}
 
-              <DockerPanel
-                project={project}
-                docker={docker}
-                visible={active && !layout.dockerCollapsed}
-                collapsed={layout.dockerCollapsed}
-                style={dockerStyle}
-                onToggleCollapse={() => setLayout({ dockerCollapsed: !layout.dockerCollapsed })}
-                onCommand={(id) => runCommand(id, id === 'compose:up' ? 'compose up' : 'compose down')}
-              />
+              {bottomTab === 'docker' ? (
+                <DockerPanel
+                  project={project}
+                  docker={docker}
+                  visible={active && !layout.dockerCollapsed}
+                  collapsed={layout.dockerCollapsed}
+                  style={dockerStyle}
+                  tabs={bottomTabs}
+                  onToggleCollapse={() => setLayout({ dockerCollapsed: !layout.dockerCollapsed })}
+                  onCommand={(id) => runCommand(id, id === 'compose:up' ? 'compose up' : 'compose down')}
+                />
+              ) : (
+                <TodoPanel
+                  projectId={project.id}
+                  collapsed={layout.dockerCollapsed}
+                  style={dockerStyle}
+                  tabs={bottomTabs}
+                  onToggleCollapse={() => setLayout({ dockerCollapsed: !layout.dockerCollapsed })}
+                  onPendingChange={setTodoPending}
+                />
+              )}
               {layout.vaultCollapsed && layout.dockerCollapsed && <div style={{ flex: 1 }} />}
             </div>
           </>

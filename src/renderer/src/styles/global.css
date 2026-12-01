@@ -2525,3 +2525,174 @@ input {
   border-color: var(--error);
   color: var(--error);
 }
+
+/* ---------- Painel de baixo em abas (Docker / To-do) ---------- */
+
+.panel-tabs {
+  display: flex;
+  gap: 2px;
+}
+.panel-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font: 600 10px var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+.panel-tab:hover {
+  color: var(--text);
+}
+.panel-tab.active {
+  color: var(--text);
+  background: var(--raised);
+  border-color: var(--border-strong);
+}
+.tab-count {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg);
+  font: 700 9px var(--font-ui);
+  letter-spacing: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.todo-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.todo-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 12px 6px;
+  padding: 0 10px;
+  height: 32px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+.todo-add:focus-within {
+  border-color: var(--accent);
+}
+.todo-plus {
+  color: var(--accent);
+  font: 500 14px var(--font-mono);
+}
+.todo-add input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  font: 400 12px var(--font-ui);
+}
+.todo-add input::placeholder {
+  color: var(--faint);
+}
+.todo-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 8px 10px;
+}
+.todo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+}
+.todo-row:hover {
+  background: var(--panel-header);
+}
+.todo-row[draggable='true'] {
+  cursor: grab;
+}
+.drop-target > .todo-row {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+.todo-check {
+  flex: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: 400 14px/1 var(--font-ui);
+  color: var(--muted-2);
+}
+.todo-check:hover {
+  color: var(--accent);
+}
+.todo-row.done .todo-check {
+  color: var(--ok);
+}
+.todo-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  line-height: 1.45;
+  word-break: break-word;
+  user-select: text;
+}
+.todo-row.done .todo-text {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+.todo-edit {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: var(--text);
+  font: 400 12.5px var(--font-ui);
+  outline: 0;
+}
+.todo-del {
+  flex: none;
+  opacity: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+}
+.todo-row:hover .todo-del,
+.todo-del:focus-visible {
+  opacity: 1;
+}
+.todo-del:hover {
+  color: var(--error);
+}
+.todo-done-toggle {
+  margin: 8px 6px 4px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: 600 10px var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+.todo-done-toggle:hover {
+  color: var(--text);
+}

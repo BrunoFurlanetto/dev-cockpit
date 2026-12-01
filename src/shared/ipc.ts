@@ -112,7 +112,10 @@ export interface PanelLayout {
   /** Fração da altura da coluna direita ocupada pelo Vault (0–1). */
   vaultRatio: number
   vaultCollapsed: boolean
+  /** Painel de baixo (Docker / To-do) recolhido. */
   dockerCollapsed: boolean
+  /** Aba do painel de baixo; sem valor = Docker se o projeto usa Docker, senão To-do. */
+  bottomTab?: 'docker' | 'todo'
 }
 
 export const DEFAULT_LAYOUT: PanelLayout = {
@@ -366,6 +369,16 @@ export interface CockpitBrowserApi {
   window: CockpitApi['window']
 }
 
+// ---------- To-do por projeto ----------
+
+export interface TodoItem {
+  id: string
+  text: string
+  done: boolean
+  createdAt: number
+  doneAt: number | null
+}
+
 export const IPC = {
   configGet: 'config:get',
   configSet: 'config:set',
@@ -443,7 +456,10 @@ export const IPC = {
   browserOverlay: 'browser:overlay',
   browserFocusAddress: 'browser:focus-address',
   browserExtensions: 'browser:extensions',
-  cdpInfo: 'cdp:info'
+  cdpInfo: 'cdp:info',
+  todosGet: 'todos:get',
+  todosSet: 'todos:set',
+  todosCounts: 'todos:counts'
 } as const
 
 export interface CockpitApi {
@@ -539,6 +555,12 @@ export interface CockpitApi {
   tests: {
     last(projectId: string): Promise<TestResult | null>
     onChanged(cb: (projectId: string, result: TestResult) => void): () => void
+  }
+  todos: {
+    get(projectId: string): Promise<TodoItem[]>
+    set(projectId: string, items: TodoItem[]): Promise<TodoItem[]>
+    /** Tarefas pendentes por projeto. */
+    counts(): Promise<Record<string, number>>
   }
   browser: {
     /** Abre (ou foca) a janela do navegador; com URL, abre numa aba nova. */

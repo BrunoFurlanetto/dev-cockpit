@@ -18,6 +18,8 @@ interface Props {
   collapsed: boolean
   style: React.CSSProperties
   onToggleCollapse: () => void
+  /** Abas do painel (Docker / To-do), no lugar do rótulo. */
+  tabs?: React.ReactNode
   onCommand: (id: CommandId) => void
 }
 
@@ -58,7 +60,7 @@ const LogsIcon = (): React.JSX.Element => (
   </svg>
 )
 
-export function DockerPanel({ project, docker, visible, collapsed, style, onToggleCollapse, onCommand }: Props): React.JSX.Element {
+export function DockerPanel({ project, docker, visible, collapsed, style, onToggleCollapse, onCommand, tabs }: Props): React.JSX.Element {
   const engine = docker?.engine
   const summary = docker?.projects[project.id]
   const hasCompose = project.composeFile !== null || !!summary?.hasCompose
@@ -283,7 +285,7 @@ export function DockerPanel({ project, docker, visible, collapsed, style, onTogg
   return (
     <section className={`panel side-panel ${collapsed ? 'collapsed' : ''}`} style={style}>
       <div className="panel-header">
-        <span className="label">Docker</span>
+        {tabs ?? <span className="label">Docker</span>}
         {engineUp && containers.length > 0 ? (
           <span className="panel-sub">
             <span style={{ color: runningCount ? 'var(--ok)' : undefined }}>{runningCount} rodando</span>

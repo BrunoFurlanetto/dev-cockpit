@@ -4,7 +4,8 @@ import {
   type InitialState,
   type PanelLayout,
   type SavedSession,
-  type PromptHistoryEntry
+  type PromptHistoryEntry,
+  type TodoItem
 } from '@shared/ipc'
 
 export interface WindowState {
@@ -29,6 +30,8 @@ interface StateSchema {
   promptHistory: Record<string, PromptHistoryEntry[]>
   /** Janela do navegador: aberta, posição e abas. */
   browser: SavedBrowser | null
+  /** To-do por projeto. */
+  todos: Record<string, TodoItem[]>
 }
 
 export interface SavedBrowser {
@@ -50,7 +53,7 @@ let instance: Store<StateSchema> | null = null
 function store(): Store<StateSchema> {
   instance ??= new Store<StateSchema>({
     name: 'state',
-    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null }
+    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null, todos: {} }
   })
   return instance
 }
@@ -143,7 +146,8 @@ export function setLayout(projectId: unknown, input: unknown): void {
     rightHidden: Boolean(raw.rightHidden),
     vaultRatio: clamp(raw.vaultRatio, 0.1, 0.9, DEFAULT_LAYOUT.vaultRatio),
     vaultCollapsed: Boolean(raw.vaultCollapsed),
-    dockerCollapsed: Boolean(raw.dockerCollapsed)
+    dockerCollapsed: Boolean(raw.dockerCollapsed),
+    ...(raw.bottomTab === 'docker' || raw.bottomTab === 'todo' ? { bottomTab: raw.bottomTab } : {})
   }
   store().set('layouts', { ...store().get('layouts'), [projectId]: layout })
 }
@@ -212,4 +216,44 @@ export function saveBrowserState(b: SavedBrowser): void {
     urls,
     active: clamp(b.active, 0, Math.max(0, urls.length - 1), 0)
   })
+}
+
+// ---------- To-do por projeto ----------
+
+const MAX_TODOS = 500
+
+export function getTodos(projectId: unknown): TodoItem[] {
+  return isId(projectId) ? (store().get('todos')[projectId] ?? []) : []
+}
+
+export function saveTodos(projectId: unknown, input: unknown): TodoItem[] {
+  if (!isId(projectId) || !Array.isArray(input)) return getTodos(projectId)
+  const seen = new Set<string>()
+  const list: TodoItem[] = []
+  for (const raw of input.slice(0, MAX_TODOS)) {
+    const t = raw as Partial<TodoItem> | null
+    if (!t || typeof t.id !== 'string' || !t.id || t.id.length > 64 || seen.has(t.id)) continue
+    const text = typeof t.text === 'string' ? t.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 500) : ''
+    if (!text) continue
+    seen.add(t.id)
+    const done = Boolean(t.done)
+    list.push({
+      id: t.id,
+      text,
+      done,
+      createdAt: Number.isFinite(t.createdAt) ? Number(t.createdAt) : Date.now(),
+      doneAt: done ? (Number.isFinite(t.doneAt) ? Number(t.doneAt) : Date.now()) : null
+    })
+  }
+  store().set('todos', { ...store().get('todos'), [projectId]: list })
+  return list
+}
+
+export function todoCounts(): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const [id, list] of Object.entries(store().get('todos'))) {
+    const n = list.filter((t) => !t.done).length
+    if (n) out[id] = n
+  }
+  return out
 }

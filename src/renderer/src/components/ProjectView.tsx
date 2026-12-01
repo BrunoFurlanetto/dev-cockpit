@@ -11,15 +11,21 @@ import {
   type VaultChange,
   type VaultIndex,
   type VaultNote,
-  type ClaudeSessionState
+  type ClaudeSessionState,
+  type GitStatus,
+  type TestResult
 } from '@shared/ipc'
 import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
 import { CommandStrip, type CommandState } from './CommandStrip'
 import { VaultPanel } from './VaultPanel'
+import { ReviewView } from './ReviewView'
 import { Toast } from './Toast'
 import type { ProjectRequest } from '../requests'
+
+/** Marca de direção esquerda→direita (para textos cortados com direction: rtl). */
+const LRM = String.fromCharCode(0x200e)
 
 interface Session {
   key: number
@@ -42,6 +48,8 @@ interface Session {
   hadPrompt?: boolean
   /** Prompt a colar assim que o Claude estiver pronto. */
   pendingPrompt?: string
+  /** Abrir a revisão do git quando esta sessão terminar a próxima resposta. */
+  reviewArm?: 'armed' | 'working'
 }
 
 export interface ClaudeTab {
@@ -72,6 +80,8 @@ interface Props {
   /** Sessões do Claude desta aba de projeto (para o modal de prompt e os avisos). */
   onClaudeTabs: (tabs: ClaudeTab[]) => void
   onImplement: (note: VaultNote) => void
+  /** Branch e nº de arquivos alterados (rodapé). */
+  onGitChange: (info: { branch: string | null; changed: number } | null) => void
 }
 
 /** Cola texto no terminal (bracketed paste) e envia com Enter. */
@@ -110,8 +120,10 @@ export function ProjectView(props: Props): React.JSX.Element {
     onOpenSettings,
     claudeStates,
     onClaudeTabs,
-    onImplement
+    onImplement,
+    onGitChange
   } = props
+  const [viewMode, setViewMode] = useState<'workspace' | 'review'>('workspace')
   const [vaultRequest, setVaultRequest] = useState<{ path: string; nonce: number } | undefined>(undefined)
   const nextKey = useRef(1)
 
@@ -135,13 +147,13 @@ export function ProjectView(props: Props): React.JSX.Element {
   })
 
   const addSession = useCallback(
-    (kind: SessionKind, pendingPrompt?: string) => {
+    (kind: SessionKind, pendingPrompt?: string, reviewArm?: 'armed') => {
       const key = nextKey.current++
       const title = kind === 'claude' ? claudeTitle(project.name) : 'pwsh'
       const claudeSessionId = kind === 'claude' ? crypto.randomUUID() : undefined
       setSessions((s) => [
         ...s,
-        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt }
+        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt, reviewArm }
       ])
       setCurrent(key)
     },
@@ -190,6 +202,98 @@ export function ProjectView(props: Props): React.JSX.Element {
     }
     return () => timers.forEach(clearTimeout)
   }, [sessions, claudeStates])
+
+  // "Abrir revisão no final": armado → trabalhando → terminou = abre a revisão.
+  useEffect(() => {
+    let open = false
+    setSessions((list) => {
+      let changed = false
+      const next = list.map((s) => {
+        if (!s.reviewArm || !s.claudeSessionId) return s
+        const st = claudeStates[s.claudeSessionId]?.state
+        if (s.reviewArm === 'armed' && st === 'working') {
+          changed = true
+          return { ...s, reviewArm: 'working' as const }
+        }
+        if (s.reviewArm === 'working' && (st === 'waiting' || st === 'approval')) {
+          changed = true
+          open = true
+          return { ...s, reviewArm: undefined }
+        }
+        return s
+      })
+      return changed ? next : list
+    })
+    if (open) setViewMode('review')
+  }, [claudeStates])
+
+  // ---------- Git ----------
+
+  const [gitStatus, setGitStatus] = useState<GitStatus | null>(null)
+  const [testResult, setTestResult] = useState<TestResult | null>(null)
+  const refreshGit = useCallback(async () => {
+    try {
+      setGitStatus(await window.cockpit.git.status(project.id))
+    } catch {
+      setGitStatus(null)
+    }
+  }, [project.id])
+
+  useEffect(() => {
+    if (!active) return
+    void refreshGit()
+    const t = setInterval(() => void refreshGit(), 5_000)
+    const onFocus = (): void => void refreshGit()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(t)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [active, refreshGit])
+
+  const gitCb = useRef(onGitChange)
+  gitCb.current = onGitChange
+  const gitKey = gitStatus?.isRepo ? `${gitStatus.branch}|${gitStatus.files.length}` : ''
+  useEffect(() => {
+    if (!gitKey) gitCb.current(null)
+    else {
+      const [branch, n] = gitKey.split('|')
+      gitCb.current({ branch, changed: Number(n) })
+    }
+  }, [gitKey])
+
+  useEffect(() => {
+    void window.cockpit.tests.last(project.id).then(setTestResult)
+    return window.cockpit.tests.onChanged((pid, r) => {
+      if (pid === project.id) setTestResult(r)
+    })
+  }, [project.id])
+
+  // Ctrl+Shift+G: abre/fecha a revisão.
+  useEffect(() => {
+    if (!active) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'g') {
+        e.preventDefault()
+        e.stopPropagation()
+        setViewMode((m) => (m === 'review' ? 'workspace' : 'review'))
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [active])
+
+  /** Sessão do Claude que recebe o "pedir ajuste": a atual, senão a primeira aberta. */
+  const adjustSession = (): Session | undefined => {
+    const alive = sessions.filter((s) => s.kind === 'claude' && !s.exited && !s.pending && s.ptyId)
+    return alive.find((s) => s.key === current) ?? alive[0]
+  }
+
+  const sendAdjust = (text: string): void => {
+    const s = adjustSession()
+    if (s?.ptyId) pasteAndSubmit(s.ptyId, text)
+    else addSession('claude', text)
+  }
 
   // Informa ao App as abas do Claude deste projeto.
   const claudeTabsCb = useRef(onClaudeTabs)
@@ -440,14 +544,19 @@ export function ProjectView(props: Props): React.JSX.Element {
       setLayout({ rightHidden: false, vaultCollapsed: false })
       setVaultRequest({ path: request.path, nonce: request.nonce })
     } else if (request.type === 'prompt') {
-      if (request.target === 'new') addSession('claude', request.text)
+      const arm = request.openReview ? ('armed' as const) : undefined
+      setViewMode('workspace')
+      if (request.target === 'new') addSession('claude', request.text, arm)
       else {
         const s = sessions.find((x) => x.claudeSessionId === request.target && !x.exited)
         if (s?.ptyId) {
           setCurrent(s.key)
+          if (arm) setSessions((list) => list.map((x) => (x.key === s.key ? { ...x, reviewArm: arm } : x)))
           pasteAndSubmit(s.ptyId, request.text)
-        } else addSession('claude', request.text)
+        } else addSession('claude', request.text, arm)
       }
+    } else if (request.type === 'openReview') {
+      setViewMode('review')
     } else if (request.type === 'focusSession') {
       const s = sessions.find((x) => x.claudeSessionId === request.sessionId)
       if (s) setCurrent(s.key)
@@ -457,7 +566,12 @@ export function ProjectView(props: Props): React.JSX.Element {
   return (
     <>
       <aside className="sidebar">
-        <button className="side-btn active" aria-label="Terminal" title="Terminal">
+        <button
+          className={`side-btn ${viewMode === 'workspace' ? 'active' : ''}`}
+          aria-label="Terminal"
+          title="Terminal"
+          onClick={() => setViewMode('workspace')}
+        >
           <TerminalIcon />
         </button>
         <button
@@ -479,12 +593,32 @@ export function ProjectView(props: Props): React.JSX.Element {
         <button className="side-btn" aria-label="Browser" title="Browser · em breve" disabled>
           <GlobeIcon />
         </button>
-        <button className="side-btn" aria-label="Revisão do git" title="Revisão do git · em breve" disabled>
+        <button
+          className={`side-btn git-btn ${viewMode === 'review' ? 'active' : ''}`}
+          aria-label="Revisão do git"
+          title="Revisão do git (Ctrl+Shift+G)"
+          onClick={() => setViewMode((m) => (m === 'review' ? 'workspace' : 'review'))}
+        >
           <GitIcon />
+          {gitStatus?.isRepo && gitStatus.files.length > 0 && (
+            <span className="side-badge">{gitStatus.files.length > 99 ? '99+' : gitStatus.files.length}</span>
+          )}
         </button>
       </aside>
 
-      <div className={`workspace ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef}>
+      {viewMode === 'review' && (
+        <ReviewView
+          project={project}
+          status={gitStatus}
+          testResult={testResult}
+          adjustTarget={adjustSession()?.title ?? `claude · ${project.name} (nova)`}
+          onRefresh={refreshGit}
+          onAdjust={sendAdjust}
+          onBack={() => setViewMode('workspace')}
+        />
+      )}
+      {/* Fica montada (escondida) durante a revisão para manter os terminais vivos. */}
+      <div className={`workspace ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode === 'review'}>
         <section className="panel terminal-panel">
           <div className="panel-header">
             <span className="label">Terminal</span>
@@ -533,7 +667,7 @@ export function ProjectView(props: Props): React.JSX.Element {
               + pwsh
             </button>
             <span className="cwd" title={currentSession?.cwd ?? project.path}>
-              {'‎'}
+              {LRM}
               {currentSession?.cwd ?? project.path}
             </span>
             <button

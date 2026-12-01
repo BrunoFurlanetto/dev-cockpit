@@ -16,6 +16,8 @@ import {
   unsubscribeLogs
 } from './docker'
 import { addCustomCommand, listCommands, removeCustomCommand, resolveCommand } from './commands'
+import { diffForSuggestion, gitCommit, gitDiff, gitDiscard, gitStatus } from './git'
+import { isTestCommand, lastTestResult, suggestCommitMessage, testCollector } from './tests'
 import {
   getProjectNotes,
   getVaultIndex,
@@ -214,6 +216,13 @@ function registerIpc(): void {
     }
     if (claudeId) registerSession(claudeId, Boolean(opts.resume))
     const sid = claudeId
+    const sender = e.sender
+    const tests =
+      kind === 'command' && typeof opts.commandId === 'string' && isTestCommand(opts.commandId, title)
+        ? testCollector(opts.projectId, opts.commandId, title, (r) => {
+            if (!sender.isDestroyed()) sender.send(IPC.testsChanged, opts.projectId, r)
+          })
+        : null
     const id = spawnSession({
       kind,
       cwd,
@@ -221,13 +230,15 @@ function registerIpc(): void {
       rows: Number(opts.rows),
       command,
       owner: e.sender,
-      onOutput: sid ? (bytes) => sessionOutput(sid, bytes) : undefined,
+      onOutput: sid ? (data) => sessionOutput(sid, data.length) : tests ? (data) => tests.data(data) : undefined,
       onExit: sid
         ? () => {
             sessionExited(sid)
             for (const [p, s] of ptyClaude) if (s === sid) ptyClaude.delete(p)
           }
-        : undefined
+        : tests
+          ? (code) => tests.exit(code)
+          : undefined
     })
     if (sid) ptyClaude.set(id, sid)
     return { id, title, cwd }
@@ -332,6 +343,22 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.promptHistory, (_e, p: unknown) => getPromptHistory(str(p)))
   ipcMain.handle(IPC.promptSave, (_e, p: unknown, entry: unknown) => savePrompt(p, entry))
+
+  // Git e testes.
+  const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 2000) : [])
+  ipcMain.handle(IPC.gitStatus, (_e, id: unknown) => gitStatus(projectPath(id)))
+  ipcMain.handle(IPC.gitDiff, (_e, id: unknown, p: unknown) => gitDiff(projectPath(id), str(p)))
+  ipcMain.handle(IPC.gitDiscard, (_e, id: unknown, p: unknown) => gitDiscard(projectPath(id), str(p)))
+  ipcMain.handle(IPC.gitCommit, (_e, id: unknown, paths: unknown, message: unknown, push: unknown) =>
+    gitCommit(projectPath(id), strList(paths), str(message), Boolean(push))
+  )
+  ipcMain.handle(IPC.gitSuggest, async (_e, id: unknown, paths: unknown) => {
+    const cwd = projectPath(id)
+    const diff = await diffForSuggestion(cwd, strList(paths))
+    if (!diff.trim()) throw new Error('Nada para descrever: selecione arquivos com alterações.')
+    return suggestCommitMessage(cwd, getConfig().claudeCommand, diff)
+  })
+  ipcMain.handle(IPC.testsLast, (_e, id: unknown) => lastTestResult(pid(id)))
 }
 
 const gotLock = app.requestSingleInstanceLock()

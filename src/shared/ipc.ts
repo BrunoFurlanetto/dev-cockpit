@@ -255,6 +255,56 @@ export interface PromptHistoryEntry {
   text: string
 }
 
+// ---------- Etapa 7: Git ----------
+
+export type GitFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflict'
+
+export interface GitFile {
+  path: string
+  oldPath?: string
+  status: GitFileStatus
+  additions: number | null
+  deletions: number | null
+  /** .env, chaves etc.: conteúdo nunca exibido nem enviado ao Claude. */
+  secret: boolean
+  binary: boolean
+}
+
+export interface GitStatus {
+  isRepo: boolean
+  branch: string | null
+  upstream: string | null
+  ahead: number
+  behind: number
+  files: GitFile[]
+}
+
+export interface GitDiff {
+  path: string
+  status: GitFileStatus
+  secret: boolean
+  binary: boolean
+  tooLarge: boolean
+  /** Diff unificado. */
+  text: string
+}
+
+export interface GitCommitResult {
+  ok: boolean
+  committed: boolean
+  pushed: boolean
+  output: string
+}
+
+export interface TestResult {
+  commandId: string
+  label: string
+  exitCode: number
+  summary: string
+  passed: boolean
+  at: number
+}
+
 export const IPC = {
   configGet: 'config:get',
   configSet: 'config:set',
@@ -307,7 +357,14 @@ export const IPC = {
   notifyShow: 'notify:show',
   notifyClick: 'notify:click',
   promptHistory: 'prompt:history',
-  promptSave: 'prompt:save'
+  promptSave: 'prompt:save',
+  gitStatus: 'git:status',
+  gitDiff: 'git:diff',
+  gitDiscard: 'git:discard',
+  gitCommit: 'git:commit',
+  gitSuggest: 'git:suggest',
+  testsLast: 'tests:last',
+  testsChanged: 'tests:changed'
 } as const
 
 export interface CockpitApi {
@@ -392,5 +449,16 @@ export interface CockpitApi {
   prompts: {
     history(notePath: string): Promise<PromptHistoryEntry[]>
     save(notePath: string, entry: PromptHistoryEntry): Promise<PromptHistoryEntry[]>
+  }
+  git: {
+    status(projectId: string): Promise<GitStatus>
+    diff(projectId: string, path: string): Promise<GitDiff | null>
+    discard(projectId: string, path: string): Promise<boolean>
+    commit(projectId: string, paths: string[], message: string, push: boolean): Promise<GitCommitResult>
+    suggest(projectId: string, paths: string[]): Promise<string>
+  }
+  tests: {
+    last(projectId: string): Promise<TestResult | null>
+    onChanged(cb: (projectId: string, result: TestResult) => void): () => void
   }
 }

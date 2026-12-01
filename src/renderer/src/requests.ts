@@ -8,7 +8,8 @@ export type ProjectRequest =
   | { nonce: number; type: 'togglePanels' }
   | { nonce: number; type: 'note'; path: string }
   /** target: 'new' ou o id da conversa do Claude. */
-  | { nonce: number; type: 'prompt'; target: string; text: string }
+  | { nonce: number; type: 'prompt'; target: string; text: string; openReview?: boolean }
+  | { nonce: number; type: 'openReview' }
   | { nonce: number; type: 'focusSession'; sessionId: string }
 
 /** Pedido sem o nonce (distribui o Omit sobre cada variante da união). */

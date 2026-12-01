@@ -31,6 +31,10 @@ function resolveShell(): string {
   return cachedShell
 }
 
+export function resolveShellPath(): string {
+  return resolveShell()
+}
+
 export function shellName(): string {
   return /pwsh/i.test(resolveShell()) ? 'pwsh' : 'powershell'
 }
@@ -43,8 +47,8 @@ export interface SpawnOptions {
   /** Comando executado dentro do shell (sessões 'claude' e 'command'). */
   command?: string
   owner: WebContents
-  onOutput?: (bytes: number) => void
-  onExit?: () => void
+  onOutput?: (data: string) => void
+  onExit?: (exitCode: number) => void
 }
 
 export function spawnSession(opts: SpawnOptions): string {
@@ -81,11 +85,11 @@ export function spawnSession(opts: SpawnOptions): string {
   pty.onData((data) => {
     if (!opts.owner.isDestroyed()) opts.owner.send(IPC.ptyData, id, data)
     detectUrl?.(data)
-    opts.onOutput?.(data.length)
+    opts.onOutput?.(data)
   })
   pty.onExit(({ exitCode }) => {
     sessions.delete(id)
-    opts.onExit?.()
+    opts.onExit?.(exitCode)
     if (!opts.owner.isDestroyed()) opts.owner.send(IPC.ptyExit, { id, exitCode })
   })
 

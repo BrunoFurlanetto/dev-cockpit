@@ -16,7 +16,7 @@ interface Props {
   defaultProjectId: string | null
   /** Sessões do Claude abertas por projeto. */
   sessionsByProject: Record<string, ClaudeSessionRef[]>
-  onSend: (projectId: string, target: PromptTarget, text: string) => void
+  onSend: (projectId: string, target: PromptTarget, text: string, openReview: boolean) => void
   onClose: () => void
 }
 
@@ -64,6 +64,7 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
   const [mode, setMode] = useState<Mode>('plan')
   const [attachNote, setAttachNote] = useState(true)
   const [markTasks, setMarkTasks] = useState(true)
+  const [openReview, setOpenReview] = useState(false)
   const generated = useMemo(() => buildPrompt(note, mode, attachNote, markTasks), [note, mode, attachNote, markTasks])
   const [text, setText] = useState(generated)
   const [edited, setEdited] = useState(false)
@@ -90,7 +91,7 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
   const send = (): void => {
     if (!projectId || !text.trim()) return
     void window.cockpit.prompts.save(note.path, { ts: Date.now(), projectId, text })
-    onSend(projectId, target, text)
+    onSend(projectId, target, text, openReview)
     onClose()
   }
 
@@ -205,8 +206,8 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
               <input type="checkbox" checked={markTasks} disabled={!tasks} onChange={(e) => setMarkTasks(e.target.checked)} />
               Marcar tarefas na nota ao concluir
             </label>
-            <label title="Disponível na Etapa 7">
-              <input type="checkbox" disabled />
+            <label title="Abre a revisão do git quando o Claude terminar de responder">
+              <input type="checkbox" checked={openReview} onChange={(e) => setOpenReview(e.target.checked)} />
               Abrir revisão do git no final
             </label>
           </div>

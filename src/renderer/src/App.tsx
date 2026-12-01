@@ -60,6 +60,7 @@ export function App(): React.JSX.Element {
   const [claudeStates, setClaudeStates] = useState<Record<string, ClaudeSessionState>>({})
   const [claudeTabs, setClaudeTabs] = useState<Record<string, ClaudeTab[]>>({})
   const [promptNote, setPromptNote] = useState<{ note: VaultNote; projectId: string } | null>(null)
+  const [gitInfo, setGitInfo] = useState<Record<string, { branch: string | null; changed: number }>>({})
 
   useEffect(() => {
     const load = (): void => {
@@ -350,7 +351,7 @@ export function App(): React.JSX.Element {
     }))
   }
 
-  const sendPrompt = (projectId: string, target: PromptTarget, text: string): void => {
+  const sendPrompt = (projectId: string, target: PromptTarget, text: string, openReview: boolean): void => {
     const isOpen = openTabs.some((t) => t.id === projectId)
     setSettingsOpen(false)
     if (!isOpen) {
@@ -359,11 +360,11 @@ export function App(): React.JSX.Element {
       // Abre sem a sessão automática: a sessão nova recebe o prompt.
       restoreInfo.current[projectId] = { terminals: [] }
       openProject(p)
-      sendRequest(projectId, { type: 'prompt', target: 'new', text })
+      sendRequest(projectId, { type: 'prompt', target: 'new', text, openReview })
       return
     }
     setActive(projectId)
-    sendRequest(projectId, { type: 'prompt', target, text })
+    sendRequest(projectId, { type: 'prompt', target, text, openReview })
   }
 
   // Ctrl K abre a paleta em qualquer lugar (inclusive com o foco no terminal).
@@ -458,6 +459,7 @@ export function App(): React.JSX.Element {
       action('claude', 'Nova sessão do Claude', () => sendRequest(ap.id, { type: 'claude' }), 'Ctrl Shift N', 'terminal')
       action('shell', 'Novo PowerShell', () => sendRequest(ap.id, { type: 'shell' }), undefined, 'terminal pwsh shell')
       action('panels', 'Mostrar/esconder Vault e Docker', () => sendRequest(ap.id, { type: 'togglePanels' }), undefined, 'painéis layout')
+      action('review', 'Revisão do git', () => sendRequest(ap.id, { type: 'openReview' }), 'Ctrl Shift G', 'commit diff alterações')
       action(
         'pin',
         pinned.includes(ap.id) ? `Desafixar ${ap.name}` : `Fixar ${ap.name}`,
@@ -547,6 +549,18 @@ export function App(): React.JSX.Element {
                   claudeStates={claudeStates}
                   onClaudeTabs={(tabs) => setClaudeTabs((m) => ({ ...m, [p.id]: tabs }))}
                   onImplement={(note) => setPromptNote({ note, projectId: p.id })}
+                  onGitChange={(info) =>
+                    setGitInfo((m) => {
+                      if (!info) {
+                        if (!(p.id in m)) return m
+                        const { [p.id]: _gone, ...rest } = m
+                        void _gone
+                        return rest
+                      }
+                      const cur = m[p.id]
+                      return cur && cur.branch === info.branch && cur.changed === info.changed ? m : { ...m, [p.id]: info }
+                    })
+                  }
                   onCommandsChange={(commands, running) => onCommandsChange(p.id, commands, running)}
                 />
               </div>
@@ -587,7 +601,12 @@ export function App(): React.JSX.Element {
           <span>configure as pastas para começar</span>
         ) : activeProject && !showSetup ? (
           <>
-            <span className="strong">⎇ {activeProject.branch ?? 'sem git'}</span>
+            <span className="strong">⎇ {gitInfo[activeProject.id]?.branch ?? activeProject.branch ?? 'sem git'}</span>
+            {gitInfo[activeProject.id] && (
+              <span>
+                {gitInfo[activeProject.id].changed} {gitInfo[activeProject.id].changed === 1 ? 'alterado' : 'alterados'}
+              </span>
+            )}
             <span>{activeProject.path}</span>
             <span className="spacer" />
             <EngineLabel docker={docker} />

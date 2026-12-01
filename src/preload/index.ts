@@ -7,7 +7,8 @@ import {
   type PtyExit,
   type TimeSummary,
   type VaultChange,
-  type ClaudeSessionState
+  type ClaudeSessionState,
+  type TestResult
 } from '@shared/ipc'
 
 function subscribe<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
@@ -98,6 +99,17 @@ const api: CockpitApi = {
   prompts: {
     history: (notePath) => ipcRenderer.invoke(IPC.promptHistory, notePath),
     save: (notePath, entry) => ipcRenderer.invoke(IPC.promptSave, notePath, entry)
+  },
+  git: {
+    status: (id) => ipcRenderer.invoke(IPC.gitStatus, id),
+    diff: (id, path) => ipcRenderer.invoke(IPC.gitDiff, id, path),
+    discard: (id, path) => ipcRenderer.invoke(IPC.gitDiscard, id, path),
+    commit: (id, paths, message, push) => ipcRenderer.invoke(IPC.gitCommit, id, paths, message, push),
+    suggest: (id, paths) => ipcRenderer.invoke(IPC.gitSuggest, id, paths)
+  },
+  tests: {
+    last: (id) => ipcRenderer.invoke(IPC.testsLast, id),
+    onChanged: (cb) => subscribe<[string, TestResult]>(IPC.testsChanged, cb)
   }
 }
 

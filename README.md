@@ -9,6 +9,20 @@
   your Docker containers, your Obsidian vault, a browser of its own and all your projects in one window.
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/version-0.1.0-5EE1F0?style=flat-square&labelColor=0B1016" alt="Version 0.1.0" />
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5EE1F0?style=flat-square&labelColor=0B1016" alt="Platform: Windows 10 | 11" />
+  <a href="https://github.com/BrunoFurlanetto/dev-cockpit/commits/main"><img src="https://img.shields.io/github/last-commit/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="Last commit" /></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white&labelColor=0B1016" alt="Electron 45" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=61DAFB&labelColor=0B1016" alt="React 19" />
+  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white&labelColor=0B1016" alt="TypeScript 5" />
+  <img src="https://img.shields.io/badge/Claude%20Code-ready-D97757?style=flat-square&logo=claude&logoColor=D97757&labelColor=0B1016" alt="Claude Code ready" />
+</p>
+
 ---
 
 ## Features

@@ -2,6 +2,7 @@
   "name": "dev-cockpit",
   "version": "0.1.0",
   "description": "Ambiente de desenvolvimento dedicado: terminal com Claude Code, Docker, vault e projetos.",
+  "author": "Bruno Furlanetto",
   "main": "./out/main/index.js",
   "private": true,
   "scripts": {
@@ -89,6 +90,7 @@
       "artifactName": "Dev-Cockpit-Setup-${version}.exe",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
-    }
+    },
+    "copyright": "Copyright © 2026 Bruno Furlanetto"
   }
 }

@@ -1,0 +1,137 @@
+<p align="center">
+  <img src="build/icon.png" width="96" alt="Dev Cockpit icon" />
+</p>
+
+<h1 align="center">DEV//COCKPIT</h1>
+
+<p align="center">
+  A dedicated desktop development environment for Windows: Claude Code in the terminal,
+  your Docker containers, your Obsidian vault, a browser of its own and all your projects in one window.
+</p>
+
+---
+
+## Features
+
+- **Project home** — every subfolder of your projects folder becomes a card with description, detected stack, git branch, Docker status, linked vault notes, hours this week and last access. Pin the projects you are working on; filter by recent, Docker, vault notes or tag.
+- **Terminal** — xterm.js + node-pty with several sessions per project (Claude Code and PowerShell), always started in the project folder. Each Claude tab gets its own session id, so "continue conversation" resumes *that* tab's conversation after a restart.
+- **Commands** — detected from `manage.py`, `package.json` scripts, `Makefile` targets and `docker-compose.yml`, plus your own custom commands. Each runs in its own tab with running/stopped state; when a dev server starts listening, the cockpit offers to open the URL.
+- **Docker** — the containers of the current project (matched by Compose labels) with status, ports, CPU, memory, start/stop/restart, live logs and `compose up/down`.
+- **Vault** — the Obsidian notes linked to the project (`projeto:` in the frontmatter, the project folder or a mention), file tree, search, rendered notes with wikilinks, tags and clickable checklists, live reload and "open in Obsidian".
+- **Implement with Claude** — turns a vault note into an editable prompt (plan first or implement directly), sends it to a new or existing Claude session and keeps a per-note history.
+- **"Claude is waiting for you"** — Claude Code hooks tell the cockpit when a session finishes or asks for approval: amber dot on the project tab, `AGUARDANDO` badge on the terminal tab and an optional Windows notification.
+- **Git review** — changed files with include/exclude, unified or side-by-side diff, discard (new files go to the Recycle Bin), commit or commit and push, a commit message suggested by `claude -p`, the last test result and "ask for changes" sent to the Claude session.
+- **Browser window** — a separate window (move it to your second monitor) with tabs, DevTools docked at the bottom, an isolated profile, "open in Chrome", unpacked Chrome extensions and optional Chrome DevTools Protocol access so Claude Code can drive it through the Playwright MCP.
+- **To-do per project** — next to Docker in the bottom panel: add, complete, edit, reorder by dragging.
+- **Command palette** (`Ctrl K`) — fuzzy search over project commands, projects (`@`), vault notes (`#`) and app actions.
+- **Session restore** — open tabs, terminals, panel layout per project, window positions (multi-monitor aware) and the browser tabs come back when you reopen the app.
+- **Time tracking** — counts time while a project tab is active and the window is focused, pausing after 5 minutes without input.
+
+The interface is in Brazilian Portuguese.
+
+## Requirements
+
+- Windows 10/11 (x64)
+- [Node.js](https://nodejs.org) 22 or newer (to build from source)
+- [Claude Code](https://code.claude.com) CLI available as `claude` (configurable)
+- Optional: [Docker Desktop](https://www.docker.com/products/docker-desktop/), [Obsidian](https://obsidian.md), Git and Google Chrome
+
+## Getting started
+
+```powershell
+git clone https://github.com/BrunoFurlanetto/dev-cockpit.git
+cd dev-cockpit
+npm install
+npm run dev
+```
+
+If `npm install` does not download the Electron binary, run:
+
+```powershell
+node node_modules/electron/install.js
+```
+
+On first run the cockpit asks for your projects folder, your Obsidian vault folder (optional) and the Claude Code command. Everything can be changed later in **Settings** (`Ctrl ,`).
+
+## Building the installer
+
+```powershell
+npm run dist
+```
+
+This creates `dist/Dev-Cockpit-Setup-<version>.exe`, a per-user NSIS installer (no administrator rights needed). `npm run dist:dir` builds only the unpacked app in `dist/win-unpacked`. The installer is not code-signed, so Windows SmartScreen shows a warning on first run.
+
+To regenerate the icon (`build/icon.ico` and `build/icon.png`) from the logo:
+
+```powershell
+npm run icon
+```
+
+## Keyboard shortcuts
+
+All of them can be changed in **Settings → Atalhos**.
+
+| Action | Default |
+| --- | --- |
+| Command palette | `Ctrl K` |
+| Git review | `Ctrl Shift G` |
+| Browser window | `Ctrl Shift B` |
+| New Claude session | `Ctrl Shift N` |
+| Next / previous tab | `Ctrl Tab` / `Ctrl Shift Tab` |
+| Settings | `Ctrl ,` |
+
+Inside the browser window: `Ctrl T` new tab, `Ctrl W` close tab, `Ctrl L` address bar, `Ctrl R`/`F5` reload, `F12` DevTools, `Alt ←/→` back/forward.
+
+## Letting Claude Code control the browser
+
+1. In **Settings → Navegador**, enable the Chrome DevTools Protocol (port `9333` by default, listening on `127.0.0.1` only) and restart the cockpit.
+2. Add the Playwright MCP to Claude Code pointing at that port (the settings screen has a copy button for this snippet):
+
+```json
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["@playwright/mcp@latest", "--cdp-endpoint", "http://127.0.0.1:9333"]
+    }
+  }
+}
+```
+
+The browser window footer shows when a client is connected.
+
+> **Warning:** Electron exposes *every* window of the app over CDP, including the main cockpit window, not only the browser tabs. A connected client can read and click the cockpit interface. That is why this option is off by default.
+
+## Privacy and security
+
+- No telemetry and no external services: everything stays on your machine.
+- The renderer only talks to the main process through a typed IPC bridge (`contextIsolation: true`, `nodeIntegration: false`, sandboxed). Commands are resolved by id in the main process; the UI never sends free-form shell commands.
+- `.env` files and private keys are never displayed in the git review nor sent to Claude.
+- Vault notes are rendered as React elements (no `innerHTML`); HTML inside a note is shown as text.
+- Local endpoints (Claude Code hooks, CDP) listen on `127.0.0.1` only; the hooks endpoint requires a per-run token.
+- Claude Code hooks are loaded with `claude --settings <file>`: your `~/.claude/settings.json` and the projects' `.claude/` folders are never modified.
+- Destructive actions (discard a file, close a project with running sessions, remove a custom command) ask for confirmation.
+
+Settings, session, layouts, time, to-dos and prompt history are stored in `%APPDATA%\dev-cockpit`.
+
+## Tech stack
+
+Electron · electron-vite · React · TypeScript · xterm.js · node-pty (`@lydell/node-pty`) · dockerode · unified/remark · chokidar · electron-store · electron-builder
+
+## Project structure
+
+```
+src/
+  main/        Main process: config, state, projects, pty, docker, vault, git,
+               commands, Claude Code hooks, tests, time tracking, browser window
+  preload/     Typed contextBridge APIs (main window and browser window)
+  renderer/    React UI (main window and browser window)
+  shared/      Types, IPC channels and shortcut definitions shared by all processes
+docs/          Specification (SPEC.md) and the HTML mockups of each screen
+scripts/       Icon generator
+build/         Installer resources (icon)
+```
+
+## Author
+
+Bruno Furlanetto

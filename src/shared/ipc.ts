@@ -7,6 +7,11 @@ export interface AppConfig {
   accent: string
   /** Notificação do Windows quando o Claude espera você. */
   notifications: boolean
+  /** Expor a janela do navegador via Chrome DevTools Protocol (vale após reiniciar). */
+  cdpEnabled: boolean
+  cdpPort: number
+  /** Pastas de extensões do Chrome descompactadas, carregadas no perfil do navegador. */
+  extensions: string[]
 }
 
 export interface ProjectInfo {
@@ -305,6 +310,57 @@ export interface TestResult {
   at: number
 }
 
+// ---------- Etapa 8: navegador ----------
+
+export interface BrowserTabState {
+  id: number
+  title: string
+  url: string
+  favicon: string | null
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+  /** Container Docker que publica a porta, quando a URL é localhost:PORTA. */
+  origin: string | null
+}
+
+export interface BrowserState {
+  tabs: BrowserTabState[]
+  activeId: number | null
+  devtools: boolean
+  /** Algum cliente CDP conectado (ex.: Playwright MCP do Claude Code). */
+  controlled: boolean
+  cdp: { enabled: boolean; port: number; active: boolean }
+}
+
+export interface ExtensionStatus {
+  path: string
+  ok: boolean
+  name: string | null
+  error: string | null
+}
+
+/** API da página da janela do navegador (preload próprio). */
+export interface CockpitBrowserApi {
+  onState(cb: (s: BrowserState) => void): () => void
+  ready(): void
+  newTab(url?: string): void
+  closeTab(id: number): void
+  activate(id: number): void
+  navigate(input: string): void
+  back(): void
+  forward(): void
+  reload(): void
+  stop(): void
+  toggleDevtools(): void
+  openInChrome(): void
+  backToCockpit(): void
+  /** Mostra/esconde as views das páginas (para menus e diálogos da barra ficarem por cima). */
+  setOverlay(open: boolean): void
+  onFocusAddress(cb: () => void): () => void
+  window: CockpitApi['window']
+}
+
 export const IPC = {
   configGet: 'config:get',
   configSet: 'config:set',
@@ -364,7 +420,25 @@ export const IPC = {
   gitCommit: 'git:commit',
   gitSuggest: 'git:suggest',
   testsLast: 'tests:last',
-  testsChanged: 'tests:changed'
+  testsChanged: 'tests:changed',
+  browserOpen: 'browser:open',
+  browserState: 'browser:state',
+  browserReady: 'browser:ready',
+  browserNewTab: 'browser:new-tab',
+  browserCloseTab: 'browser:close-tab',
+  browserActivate: 'browser:activate',
+  browserNavigate: 'browser:navigate',
+  browserBack: 'browser:back',
+  browserForward: 'browser:forward',
+  browserReload: 'browser:reload',
+  browserStop: 'browser:stop',
+  browserDevtools: 'browser:devtools',
+  browserOpenChrome: 'browser:open-chrome',
+  browserBackToCockpit: 'browser:back-to-cockpit',
+  browserOverlay: 'browser:overlay',
+  browserFocusAddress: 'browser:focus-address',
+  browserExtensions: 'browser:extensions',
+  cdpInfo: 'cdp:info'
 } as const
 
 export interface CockpitApi {
@@ -460,5 +534,12 @@ export interface CockpitApi {
   tests: {
     last(projectId: string): Promise<TestResult | null>
     onChanged(cb: (projectId: string, result: TestResult) => void): () => void
+  }
+  browser: {
+    /** Abre (ou foca) a janela do navegador; com URL, abre numa aba nova. */
+    open(url?: string): void
+    extensions(): Promise<ExtensionStatus[]>
+    /** CDP como está agora (pode diferir da configuração até reiniciar). */
+    cdpInfo(): Promise<{ enabled: boolean; port: number }>
   }
 }

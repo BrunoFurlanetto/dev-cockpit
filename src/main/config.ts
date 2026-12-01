@@ -6,7 +6,10 @@ const DEFAULTS: AppConfig = {
   vaultDir: '',
   claudeCommand: 'claude',
   accent: '#5EE1F0',
-  notifications: false
+  notifications: false,
+  cdpEnabled: false,
+  cdpPort: 9333,
+  extensions: []
 }
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
@@ -33,7 +36,12 @@ export function setConfig(input: AppConfig): AppConfig {
     vaultDir: String(input.vaultDir ?? '').trim(),
     claudeCommand: String(input.claudeCommand ?? '').trim() || DEFAULTS.claudeCommand,
     accent: ACCENTS.includes(input.accent) ? input.accent : DEFAULTS.accent,
-    notifications: Boolean(input.notifications)
+    notifications: Boolean(input.notifications),
+    cdpEnabled: Boolean(input.cdpEnabled),
+    cdpPort: Number.isInteger(Number(input.cdpPort)) && Number(input.cdpPort) >= 1024 && Number(input.cdpPort) <= 65535 ? Number(input.cdpPort) : DEFAULTS.cdpPort,
+    extensions: Array.isArray(input.extensions)
+      ? [...new Set(input.extensions.filter((p): p is string => typeof p === 'string' && p.trim() !== '').map((p) => p.trim()))].slice(0, 20)
+      : []
   }
   store().set('config', next)
   return next

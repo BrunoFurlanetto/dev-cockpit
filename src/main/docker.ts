@@ -420,3 +420,13 @@ export function unsubscribeLogs(projectId: string, owner: WebContents): void {
     logSubs.delete(projectId)
   }
 }
+
+/** Container rodando que publica esta porta: "serviço (projeto)". */
+export function containerForPort(port: number): string | null {
+  if (!engine.up || !Number.isInteger(port)) return null
+  const c = containers.find((x) => x.State === 'running' && (x.Ports ?? []).some((p) => p.PublicPort === port))
+  if (!c) return null
+  const info = toInfo(c)
+  const project = c.Labels?.['com.docker.compose.project']
+  return `${info.service ?? info.name}${project ? ` (${project})` : ''}`
+}

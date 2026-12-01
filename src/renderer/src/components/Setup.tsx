@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import type { AppConfig } from '@shared/ipc'
+import { useEffect, useState } from 'react'
+import type { AppConfig, ExtensionStatus } from '@shared/ipc'
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
 
@@ -16,6 +16,27 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
   const [claudeCommand, setClaudeCommand] = useState(initial?.claudeCommand ?? 'claude')
   const [accent, setAccent] = useState(initial?.accent ?? ACCENTS[0])
   const [notifications, setNotifications] = useState(initial?.notifications ?? false)
+  const [cdpEnabled, setCdpEnabled] = useState(initial?.cdpEnabled ?? false)
+  const [cdpPort, setCdpPort] = useState(String(initial?.cdpPort ?? 9333))
+  const [extensions, setExtensions] = useState<string[]>(initial?.extensions ?? [])
+  const [extStatus, setExtStatus] = useState<ExtensionStatus[]>([])
+  const [cdpNow, setCdpNow] = useState<{ enabled: boolean; port: number } | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (firstRun) return
+    void window.cockpit.browser.extensions().then(setExtStatus)
+    void window.cockpit.browser.cdpInfo().then(setCdpNow)
+  }, [firstRun])
+
+  const port = Number(cdpPort) || 9333
+  const mcpSnippet = JSON.stringify(
+    { mcpServers: { playwright: { command: 'npx', args: ['@playwright/mcp@latest', '--cdp-endpoint', `http://127.0.0.1:${port}`] } } },
+    null,
+    2
+  )
+  const restartNeeded = !!cdpNow && (cdpNow.enabled !== cdpEnabled || (cdpEnabled && cdpNow.port !== port))
+  const extensionsChanged = JSON.stringify(extensions) !== JSON.stringify(initial?.extensions ?? [])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -32,7 +53,7 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
     setSaving(true)
     setError('')
     try {
-      const cfg = await window.cockpit.config.set({ projectsDir, vaultDir, claudeCommand, accent, notifications })
+      const cfg = await window.cockpit.config.set({ projectsDir, vaultDir, claudeCommand, accent, notifications, cdpEnabled, cdpPort: port, extensions })
       onSaved(cfg)
     } catch {
       setError('Não foi possível salvar a configuração.')
@@ -118,6 +139,84 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
               <span className="field-hint"> · só quando a janela estiver fora de foco ou a sessão for de outro projeto</span>
             </span>
           </label>
+
+          {!firstRun && (
+            <div className="field">
+              <span className="label">Navegador · controle pelo Claude Code</span>
+              <label className="check-row">
+                <input type="checkbox" checked={cdpEnabled} onChange={(e) => setCdpEnabled(e.target.checked)} />
+                <span>
+                  Expor a janela do navegador via Chrome DevTools Protocol na porta
+                  <input
+                    className="input inline-port"
+                    value={cdpPort}
+                    onChange={(e) => setCdpPort(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                    aria-label="Porta CDP"
+                    disabled={!cdpEnabled}
+                  />
+                  (só 127.0.0.1)
+                </span>
+              </label>
+              <span className="field-hint warn-hint">
+                Atenção: o CDP expõe todas as janelas do cockpit, inclusive esta. Um cliente conectado (como o Playwright MCP) consegue ler e
+                clicar na interface do cockpit, não só nas abas do navegador.
+              </span>
+              {restartNeeded && <span className="field-hint">Reinicie o cockpit para aplicar a mudança do CDP.</span>}
+              {cdpEnabled && (
+                <div className="snippet">
+                  <span className="field-hint">Configuração do Playwright MCP para o Claude Code usar esta janela:</span>
+                  <pre>{mcpSnippet}</pre>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(mcpSnippet)
+                      setCopied(true)
+                      setTimeout(() => setCopied(false), 2000)
+                    }}
+                  >
+                    {copied ? 'copiado' : 'copiar'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!firstRun && (
+            <div className="field">
+              <span className="label">Navegador · extensões do Chrome</span>
+              <span className="field-hint">Pastas de extensões descompactadas (com manifest.json). Carregadas ao iniciar o cockpit.</span>
+              {extensions.map((p) => {
+                const st = extStatus.find((s) => s.path === p)
+                return (
+                  <div key={p} className="ext-row">
+                    <span className="ext-path" title={p}>
+                      {p}
+                    </span>
+                    <span className={`ext-status ${st ? (st.ok ? 'ok' : 'fail') : ''}`} title={st?.error ?? undefined}>
+                      {st ? (st.ok ? `carregada: ${st.name}` : `falhou: ${st.error}`) : 'carrega ao reiniciar'}
+                    </span>
+                    <button type="button" className="icon-btn" aria-label={`Remover ${p}`} onClick={() => setExtensions(extensions.filter((x) => x !== p))}>
+                      ×
+                    </button>
+                  </div>
+                )
+              })}
+              <div>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={async () => {
+                    const dir = await window.cockpit.dialog.pickFolder('Pasta da extensão (com manifest.json)')
+                    if (dir && !extensions.includes(dir)) setExtensions([...extensions, dir])
+                  }}
+                >
+                  adicionar extensão…
+                </button>
+              </div>
+              {extensionsChanged && <span className="field-hint">As extensões são carregadas ao reiniciar o cockpit.</span>}
+            </div>
+          )}
 
           <div className="field">
             <span className="label">Acento</span>

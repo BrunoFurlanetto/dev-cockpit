@@ -41,6 +41,28 @@ import {
   startClaudeHooks,
   stopClaudeHooks
 } from './claudeHooks'
+import {
+  activate as browserActivate,
+  back as browserBack,
+  backToCockpit,
+  closeTab,
+  configureBrowser,
+  forward as browserForward,
+  getExtensionStatus,
+  isBrowserWindow,
+  loadExtensions,
+  markQuitting,
+  navigate as browserNavigate,
+  newTab,
+  onUiReady,
+  openBrowser,
+  openInChrome,
+  reload as browserReload,
+  setOverlay,
+  stop as browserStop,
+  toggleDevtools,
+  wasOpenLastTime
+} from './browser'
 import { killAll, killSession, resizeSession, shellName, spawnSession, writeSession } from './pty'
 import {
   clearSession,
@@ -70,6 +92,15 @@ const ptyClaude = new Map<string, string>()
 
 // Permite isolar os dados do app (testes automatizados, perfis separados).
 if (process.env['COCKPIT_USER_DATA']) app.setPath('userData', process.env['COCKPIT_USER_DATA'])
+
+// CDP (controle do navegador pelo Claude Code): precisa ser ligado antes do app ficar pronto.
+// O Chromium escuta só em 127.0.0.1. Vale a configuração lida agora (mudanças após reiniciar).
+const startupConfig = getConfig()
+const cdpAtStartup = { enabled: startupConfig.cdpEnabled, port: startupConfig.cdpPort }
+if (cdpAtStartup.enabled) {
+  app.commandLine.appendSwitch('remote-debugging-port', String(cdpAtStartup.port))
+  app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1')
+}
 
 /** Usa a posição salva só se ela ainda cair (em boa parte) dentro de algum monitor. */
 function restoredBounds(saved: WindowState | null): Partial<Electron.Rectangle> {
@@ -125,12 +156,18 @@ function createWindow(): void {
   win.on('move', schedulePersist)
   win.on('maximize', schedulePersist)
   win.on('unmaximize', schedulePersist)
-  win.on('close', persistBounds)
+  win.on('close', () => {
+    persistBounds()
+    // Fechar a janela principal encerra o app: o navegador aberto deve voltar na próxima vez.
+    markQuitting()
+  })
 
   win.on('focus', () => setFocused(true))
   win.on('blur', () => setFocused(false))
 
   win.on('closed', () => {
+    // Sem a janela principal, o navegador também fecha (e o app encerra).
+    for (const w of BrowserWindow.getAllWindows()) if (w !== win && !w.isDestroyed()) w.close()
     if (boundsTimer) clearTimeout(boundsTimer)
     setFocused(false)
     killAll()
@@ -359,6 +396,27 @@ function registerIpc(): void {
     return suggestCommitMessage(cwd, getConfig().claudeCommand, diff)
   })
   ipcMain.handle(IPC.testsLast, (_e, id: unknown) => lastTestResult(pid(id)))
+
+  // Janela do navegador.
+  ipcMain.on(IPC.browserOpen, (_e, url: unknown) => openBrowser(typeof url === 'string' && url ? url : undefined))
+  ipcMain.handle(IPC.browserExtensions, () => getExtensionStatus())
+  ipcMain.handle(IPC.cdpInfo, () => cdpAtStartup)
+  const fromBrowser = (handler: (...args: unknown[]) => void) => (e: Electron.IpcMainEvent, ...args: unknown[]) => {
+    if (isBrowserWindow(e.sender)) handler(...args)
+  }
+  ipcMain.on(IPC.browserReady, (e) => onUiReady(e.sender))
+  ipcMain.on(IPC.browserNewTab, fromBrowser((url) => newTab(typeof url === 'string' ? url : undefined)))
+  ipcMain.on(IPC.browserCloseTab, fromBrowser((id) => closeTab(Number(id))))
+  ipcMain.on(IPC.browserActivate, fromBrowser((id) => browserActivate(Number(id))))
+  ipcMain.on(IPC.browserNavigate, fromBrowser((input) => browserNavigate(String(input ?? ''))))
+  ipcMain.on(IPC.browserBack, fromBrowser(() => browserBack()))
+  ipcMain.on(IPC.browserForward, fromBrowser(() => browserForward()))
+  ipcMain.on(IPC.browserReload, fromBrowser(() => browserReload()))
+  ipcMain.on(IPC.browserStop, fromBrowser(() => browserStop()))
+  ipcMain.on(IPC.browserDevtools, fromBrowser(() => toggleDevtools()))
+  ipcMain.on(IPC.browserOpenChrome, fromBrowser(() => openInChrome()))
+  ipcMain.on(IPC.browserBackToCockpit, fromBrowser(() => backToCockpit()))
+  ipcMain.on(IPC.browserOverlay, fromBrowser((open) => setOverlay(Boolean(open))))
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -385,16 +443,30 @@ if (!gotLock) {
     startDocker((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.dockerChanged, s)
     })
+    configureBrowser({
+      preload: join(__dirname, '../preload/browser.js'),
+      loadUi: (w) => {
+        if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) void w.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/browser.html`)
+        else void w.loadFile(join(__dirname, '../renderer/browser.html'))
+      },
+      mainWindow: () => mainWindow,
+      cdp: cdpAtStartup
+    })
+    void loadExtensions(getConfig().extensions)
     void startVault(getConfig().vaultDir, (change) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.vaultChanged, change)
     })
     createWindow()
+    // Reabre o navegador se ele estava aberto quando o app fechou.
+    const lastBrowser = wasOpenLastTime()
+    if (lastBrowser) mainWindow?.once('ready-to-show', () => openBrowser(undefined, lastBrowser))
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
   })
 
   app.on('before-quit', () => {
+    markQuitting()
     stopTimeTracking()
     stopDocker()
     stopClaudeHooks()

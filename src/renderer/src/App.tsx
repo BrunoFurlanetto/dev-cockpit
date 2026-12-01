@@ -367,7 +367,7 @@ export function App(): React.JSX.Element {
     sendRequest(projectId, { type: 'prompt', target, text, openReview })
   }
 
-  // Ctrl K abre a paleta em qualquer lugar (inclusive com o foco no terminal).
+  // Ctrl K abre a paleta em qualquer lugar (inclusive com o foco no terminal); Ctrl+Shift+B, o navegador.
   useEffect(() => {
     if (screen !== 'main') return
     const onKey = (e: KeyboardEvent): void => {
@@ -375,6 +375,10 @@ export function App(): React.JSX.Element {
         e.preventDefault()
         e.stopPropagation()
         setPaletteOpen((o) => !o)
+      } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        e.stopPropagation()
+        window.cockpit.browser.open()
       }
     }
     window.addEventListener('keydown', onKey, true)
@@ -477,6 +481,7 @@ export function App(): React.JSX.Element {
       const order = ['home', ...openTabs.map((t) => t.id)]
       setActive(order[(order.indexOf(active) + 1) % order.length])
     }, 'Ctrl Tab')
+    action('browser', 'Abrir janela do navegador', () => window.cockpit.browser.open(), 'Ctrl Shift B', 'browser chrome web')
     action('refresh', 'Atualizar lista de projetos', () => void loadProjects(), undefined, 'recarregar pasta')
     action('settings', 'Configurações', () => setSettingsOpen(true), undefined, 'pastas acento vault')
   }

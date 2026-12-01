@@ -110,6 +110,11 @@ const api: CockpitApi = {
   tests: {
     last: (id) => ipcRenderer.invoke(IPC.testsLast, id),
     onChanged: (cb) => subscribe<[string, TestResult]>(IPC.testsChanged, cb)
+  },
+  browser: {
+    open: (url) => ipcRenderer.send(IPC.browserOpen, url),
+    extensions: () => ipcRenderer.invoke(IPC.browserExtensions),
+    cdpInfo: () => ipcRenderer.invoke(IPC.cdpInfo)
   }
 }
 

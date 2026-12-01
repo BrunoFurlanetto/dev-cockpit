@@ -27,6 +27,16 @@ interface StateSchema {
   customCommands: Record<string, CustomCommand[]>
   /** Prompts enviados ao Claude, por nota do vault. */
   promptHistory: Record<string, PromptHistoryEntry[]>
+  /** Janela do navegador: aberta, posição e abas. */
+  browser: SavedBrowser | null
+}
+
+export interface SavedBrowser {
+  open: boolean
+  bounds?: { x: number; y: number; width: number; height: number }
+  maximized: boolean
+  urls: string[]
+  active: number
 }
 
 export interface CustomCommand {
@@ -40,7 +50,7 @@ let instance: Store<StateSchema> | null = null
 function store(): Store<StateSchema> {
   instance ??= new Store<StateSchema>({
     name: 'state',
-    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {} }
+    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null }
   })
   return instance
 }
@@ -185,4 +195,21 @@ export function savePrompt(notePath: unknown, entry: unknown): PromptHistoryEntr
   const list = [clean, ...getPromptHistory(notePath)].slice(0, MAX_PROMPTS_PER_NOTE)
   store().set('promptHistory', { ...store().get('promptHistory'), [notePath]: list })
   return list
+}
+
+// ---------- Janela do navegador ----------
+
+export function getBrowserState(): SavedBrowser | null {
+  return store().get('browser')
+}
+
+export function saveBrowserState(b: SavedBrowser): void {
+  const urls = Array.isArray(b.urls) ? b.urls.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, 30) : []
+  store().set('browser', {
+    open: Boolean(b.open),
+    bounds: b.bounds,
+    maximized: Boolean(b.maximized),
+    urls,
+    active: clamp(b.active, 0, Math.max(0, urls.length - 1), 0)
+  })
 }

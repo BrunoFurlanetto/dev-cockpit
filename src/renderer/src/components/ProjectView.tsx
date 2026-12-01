@@ -590,7 +590,7 @@ export function ProjectView(props: Props): React.JSX.Element {
         >
           <DockerIcon />
         </button>
-        <button className="side-btn" aria-label="Browser" title="Browser · em breve" disabled>
+        <button className="side-btn" aria-label="Abrir janela do navegador" title="Abrir janela do navegador (Ctrl+Shift+B)" onClick={() => window.cockpit.browser.open()}>
           <GlobeIcon />
         </button>
         <button
@@ -840,7 +840,7 @@ export function ProjectView(props: Props): React.JSX.Element {
             action={{
               label: 'abrir',
               onClick: () => {
-                window.cockpit.shell.openExternal(urlToast.url)
+                window.cockpit.browser.open(urlToast.url)
                 setUrlToast(null)
               }
             }}

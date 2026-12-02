@@ -64,6 +64,8 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const ptyIdRef = useRef<string | null>(null)
+  const kindRef = useRef(kind)
+  kindRef.current = kind
   // Callbacks mais recentes, sem recriar o terminal.
   const cbRef = useRef({ onCreated, onExit, onError })
   cbRef.current = { onCreated, onExit, onError }
@@ -93,6 +95,13 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
 
     // Ctrl+C copia quando há seleção; Ctrl+V cola (deixa o navegador disparar o evento paste).
     term.attachCustomKeyEventHandler((e) => {
+      // Shift+Enter nas abas do Claude: o xterm mandaria "\r" (enviar). O Claude Code
+      // entende ESC + "\r" (o mesmo que Alt+Enter) como quebra de linha no prompt.
+      // Bloqueia keydown e keypress (o keypress do Enter também geraria um "\r").
+      if (kindRef.current === 'claude' && e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (e.type === 'keydown' && ptyIdRef.current) window.cockpit.pty.write(ptyIdRef.current, '\x1b\r')
+        return false
+      }
       if (e.type !== 'keydown') return true
       const key = e.key.toLowerCase()
       if (e.ctrlKey && !e.altKey && key === 'c' && (e.shiftKey || term.hasSelection())) {

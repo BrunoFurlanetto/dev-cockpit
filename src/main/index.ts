@@ -45,6 +45,7 @@ import {
 import { ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
 import { applyAgents, scanAgents, undoAgents } from './agentTools'
 import { listPullRequests, pullRequestDetail, setGithubToken } from './github'
+import { obsidianStatus, openObsidian, openObsidianAtStartup, waitObsidianReady } from './obsidian'
 import {
   activate as browserActivate,
   back as browserBack,
@@ -436,6 +437,16 @@ function registerIpc(): void {
     const cwd = graphCwd(id)
     return cwd && Number.isInteger(n) ? pullRequestDetail(cwd, n as number) : noProject
   })
+  // Obsidian: o renderer manda só o id; sem id válido vale o escopo de usuário.
+  ipcMain.handle(IPC.obsidianStatus, (_e, id: unknown) => obsidianStatus(graphCwd(id)))
+  ipcMain.on(IPC.obsidianOpen, () => openObsidian())
+  ipcMain.handle(IPC.obsidianWaitReady, async (e, id: unknown, ms: unknown) => {
+    const cwd = graphCwd(id)
+    if (!cwd) return { connected: false }
+    const r = await waitObsidianReady(cwd, ms)
+    if (!e.sender.isDestroyed()) e.sender.send(IPC.obsidianChanged)
+    return r
+  })
   ipcMain.handle(IPC.githubSetToken, (_e, t: unknown) => setGithubToken(typeof t === 'string' && t.trim() ? t : null))
   ipcMain.handle(IPC.todosGet, (_e, id: unknown) => getTodos(id))
   ipcMain.handle(IPC.todosSet, (_e, id: unknown, items: unknown) => saveTodos(id, items))
@@ -500,6 +511,8 @@ if (!gotLock) {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.vaultChanged, change)
     })
     createWindow()
+    // Sem bloquear a janela: o MCP do vault sobe com o Obsidian.
+    void openObsidianAtStartup().catch(() => undefined)
     // Reabre o navegador se ele estava aberto quando o app fechou.
     const lastBrowser = wasOpenLastTime()
     if (lastBrowser) mainWindow?.once('ready-to-show', () => openBrowser(undefined, lastBrowser))

@@ -80,3 +80,14 @@ export async function waitForPort(
 export function clampWait(ms: unknown): number {
   return typeof ms === 'number' && Number.isFinite(ms) ? Math.min(OBSIDIAN_WAIT_MS, Math.max(0, ms)) : OBSIDIAN_WAIT_MS
 }
+
+const inflight = new Map<number, Promise<boolean>>()
+
+/** Pedidos simultâneos na mesma porta compartilham uma espera (uma abertura do Obsidian por ciclo). */
+export function sharedWait(key: number, start: () => Promise<boolean>): Promise<boolean> {
+  const running = inflight.get(key)
+  if (running) return running
+  const p = start().finally(() => inflight.delete(key))
+  inflight.set(key, p)
+  return p
+}

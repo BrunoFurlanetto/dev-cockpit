@@ -63,3 +63,17 @@ test('clampWait', () => {
   expect(clampWait(NaN)).toBe(OBSIDIAN_WAIT_MS)
   expect(clampWait('10')).toBe(OBSIDIAN_WAIT_MS)
 })
+
+test('sharedWait: pedidos simultâneos na mesma porta compartilham uma espera; depois libera', async () => {
+  const { sharedWait } = await import('../src/main/obsidianCore')
+  let starts = 0
+  let release!: (v: boolean) => void
+  const start = () => (starts++, new Promise<boolean>((r) => (release = r)))
+  const a = sharedWait(22360, start)
+  const b = sharedWait(22360, start)
+  expect(starts).toBe(1)
+  release(true)
+  expect(await Promise.all([a, b])).toEqual([true, true])
+  void sharedWait(22360, async () => (starts++, false))
+  expect(starts).toBe(2)
+})

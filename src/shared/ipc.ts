@@ -19,6 +19,8 @@ export interface AppConfig {
   shortcuts: ShortcutMap
   /** Texto enviado pelo botão "Finalizar sessão". */
   finalizeMessage: string
+  /** Abrir o Obsidian ao iniciar e antes das sessões do Claude, se o MCP do vault estiver fora do ar. */
+  autoOpenObsidian: boolean
 }
 
 export interface ProjectInfo {
@@ -473,7 +475,11 @@ export const IPC = {
   agentsUndo: 'agents:undo',
   prList: 'pr:list',
   prDetail: 'pr:detail',
-  githubSetToken: 'github:set-token'
+  githubSetToken: 'github:set-token',
+  obsidianStatus: 'obsidian:status',
+  obsidianOpen: 'obsidian:open',
+  obsidianWaitReady: 'obsidian:wait-ready',
+  obsidianChanged: 'obsidian:changed'
 } as const
 
 // ---------- 1.2.0: grafo do codebase (CodeGraph) ----------
@@ -548,6 +554,15 @@ export interface PullRequestDetail extends PullRequestSummary {
   threads: PrReviewThread[]
   /** Há mais itens no GitHub do que os buscados. */
   truncated: boolean
+}
+
+// ---------- 1.3.0: MCP do Obsidian ----------
+
+export interface ObsidianStatus {
+  /** Há servidor `obsidian` sse/http local no ~/.claude.json. */
+  configured: boolean
+  connected: boolean
+  port?: number
 }
 
 export type PrErrorKind = 'auth' | 'forbidden' | 'rate-limit' | 'graphql' | 'network' | 'no-remote' | 'no-token'
@@ -673,6 +688,13 @@ export interface CockpitApi {
     detail(projectId: string, number: number): Promise<PrResult<PullRequestDetail>>
     /** Token manual (fallback), cifrado no main; null apaga. */
     setToken(token: string | null): Promise<boolean>
+  }
+  obsidian: {
+    status(projectId?: string): Promise<ObsidianStatus>
+    /** Ação do usuário: ignora a configuração automática. */
+    open(): void
+    waitReady(projectId: string, timeoutMs: number): Promise<{ connected: boolean }>
+    onChanged(cb: () => void): () => void
   }
   browser: {
     /** Abre (ou foca) a janela do navegador; com URL, abre numa aba nova. */

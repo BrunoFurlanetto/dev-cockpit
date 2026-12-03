@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { AppConfig, ExtensionStatus } from '@shared/ipc'
+import { useCallback, useEffect, useState } from 'react'
+import type { AgentToolsItem, AppConfig, ExtensionStatus } from '@shared/ipc'
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatCombo, isValidCombo, type ShortcutAction, type ShortcutMap } from '@shared/shortcuts'
 import { eventToCombo, isModifierOnly, shortcutCapture } from '../shortcuts'
 import { DEFAULT_FINALIZE_MESSAGE } from '@shared/finalize'
@@ -7,12 +7,13 @@ import { fontStack } from './TerminalPane'
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
 
-type Section = 'geral' | 'terminal' | 'atalhos' | 'navegador' | 'notificacoes'
+export type Section = 'geral' | 'terminal' | 'atalhos' | 'navegador' | 'notificacoes' | 'grafo'
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'geral', label: 'Geral' },
   { id: 'terminal', label: 'Terminal' },
   { id: 'atalhos', label: 'Atalhos' },
   { id: 'navegador', label: 'Navegador' },
+  { id: 'grafo', label: 'Grafo' },
   { id: 'notificacoes', label: 'Notificações' }
 ]
 
@@ -20,6 +21,81 @@ interface Props {
   initial: AppConfig | null
   onSaved: (cfg: AppConfig) => void
   onCancel?: () => void
+  /** Projeto ativo (agentes do projeto entram na varredura do grafo). */
+  activeProjectId?: string | null
+  initialSection?: Section
+}
+
+/** "Liberar nos agentes": prévia, confirmação e desfazer. */
+function AgentAccess({ projectId }: { projectId: string | null }): React.JSX.Element {
+  const [items, setItems] = useState<AgentToolsItem[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const scan = useCallback(() => void window.cockpit.agents.scan(projectId).then(setItems), [projectId])
+  useEffect(() => scan(), [scan])
+
+  const patchable = (items ?? []).filter((i) => i.patch.kind === 'patch')
+  const manual = (items ?? []).filter((i) => i.patch.kind === 'manual')
+  const name = (p: string): string => p.split(/[\\/]/).pop() ?? p
+
+  const apply = async (): Promise<void> => {
+    const list = patchable.map((i) => `• ${name(i.path)} (${i.scope === 'user' ? 'usuário' : 'projeto'})`).join('\n')
+    const question = `Acrescentar mcp__codegraph à linha tools: destes agentes?\n\n${list}\n\nSó essa linha muda. Um backup fica salvo e dá para desfazer.`
+    if (!window.confirm(question)) return
+    setBusy(true)
+    const r = await window.cockpit.agents.apply(projectId, patchable.map((i) => i.path))
+    setBusy(false)
+    setMsg(`Liberado em ${r.applied} ${r.applied === 1 ? 'agente' : 'agentes'}${r.skipped.length ? ` · ${r.skipped.length} ignorado(s)` : ''}.`)
+    scan()
+  }
+  const undo = async (): Promise<void> => {
+    setBusy(true)
+    const r = await window.cockpit.agents.undo()
+    setBusy(false)
+    setMsg(r.restored ? `${r.restored} ${r.restored === 1 ? 'arquivo restaurado' : 'arquivos restaurados'}.` : 'Nada para desfazer.')
+    scan()
+  }
+
+  return (
+    <div className="field">
+      <span className="label">Liberar nos agentes</span>
+      <span className="field-hint">
+        Agentes com lista de ferramentas fechada (tools:) não enxergam o CodeGraph. Aqui o cockpit acrescenta mcp__codegraph nessa linha, com a sua
+        confirmação.
+      </span>
+      {items === null ? (
+        <span className="field-hint">verificando agentes…</span>
+      ) : patchable.length === 0 && manual.length === 0 ? (
+        <span className="field-hint">Todos os agentes já têm acesso ao grafo.</span>
+      ) : null}
+      {patchable.map((i) => (
+        <div key={i.path} className="agent-patch">
+          <span className="ext-path" title={i.path}>
+            {name(i.path)} · {i.scope === 'user' ? 'usuário' : 'projeto'}
+          </span>
+          {i.patch.kind === 'patch' && <pre>{`- ${i.patch.before.trim()}\n+ ${i.patch.after.split(/\r?\n/).pop()!.trim()}`}</pre>}
+        </div>
+      ))}
+      {manual.map((i) => (
+        <div key={i.path} className="agent-patch">
+          <span className="ext-path" title={i.path}>
+            {name(i.path)} · editar à mão (formato de tools: não reconhecido)
+          </span>
+        </div>
+      ))}
+      <div className="row">
+        {patchable.length > 0 && (
+          <button type="button" className="btn" disabled={busy} onClick={() => void apply()}>
+            liberar em {patchable.length} {patchable.length === 1 ? 'agente' : 'agentes'}
+          </button>
+        )}
+        <button type="button" className="btn" disabled={busy} onClick={() => void undo()}>
+          desfazer última liberação
+        </button>
+      </div>
+      {msg && <span className="field-hint">{msg}</span>}
+    </div>
+  )
 }
 
 /** Campo que captura uma combinação de teclas. */
@@ -90,9 +166,9 @@ function ShortcutField({
   )
 }
 
-export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element {
+export function Setup({ initial, onSaved, onCancel, activeProjectId = null, initialSection }: Props): React.JSX.Element {
   const firstRun = !initial
-  const [section, setSection] = useState<Section>('geral')
+  const [section, setSection] = useState<Section>(initialSection ?? 'geral')
   const [projectsDir, setProjectsDir] = useState(initial?.projectsDir ?? '')
   const [vaultDir, setVaultDir] = useState(initial?.vaultDir ?? '')
   const [claudeCommand, setClaudeCommand] = useState(initial?.claudeCommand ?? 'claude')
@@ -400,7 +476,16 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
     </label>
   )
 
-  const content: Record<Section, React.JSX.Element> = { geral, terminal, atalhos, navegador, notificacoes }
+  const grafo = (
+    <>
+      <span className="field-hint">
+        O CodeGraph indexa cada projeto e fica disponível como MCP nas sessões do Claude abertas pelo cockpit. Estado e reindexação ficam no rodapé.
+      </span>
+      <AgentAccess projectId={activeProjectId} />
+    </>
+  )
+
+  const content: Record<Section, React.JSX.Element> = { geral, terminal, atalhos, navegador, notificacoes, grafo }
 
   return (
     <div className="setup">

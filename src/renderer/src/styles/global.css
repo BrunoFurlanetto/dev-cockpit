@@ -2709,3 +2709,19 @@ input {
 .statusbar-link:hover {
   text-decoration: underline;
 }
+
+/* Configurações › Grafo: prévia da linha tools: de cada agente. */
+.agent-patch {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.agent-patch pre {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 400 11px var(--font-mono);
+  color: var(--text-soft-2);
+  white-space: pre-wrap;
+}

@@ -43,6 +43,7 @@ import {
   stopClaudeHooks
 } from './claudeHooks'
 import { ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
+import { applyAgents, scanAgents, undoAgents } from './agentTools'
 import {
   activate as browserActivate,
   back as browserBack,
@@ -420,6 +421,11 @@ function registerIpc(): void {
     const cwd = graphCwd(id)
     return cwd ? reindex(id as string, cwd) : null
   })
+  ipcMain.handle(IPC.agentsScan, (_e, id: unknown) => scanAgents(graphCwd(id)))
+  ipcMain.handle(IPC.agentsApply, (_e, id: unknown, paths: unknown) =>
+    applyAgents(graphCwd(id), Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : [])
+  )
+  ipcMain.handle(IPC.agentsUndo, () => undoAgents())
   ipcMain.handle(IPC.todosGet, (_e, id: unknown) => getTodos(id))
   ipcMain.handle(IPC.todosSet, (_e, id: unknown, items: unknown) => saveTodos(id, items))
   ipcMain.handle(IPC.todosCounts, () => todoCounts())

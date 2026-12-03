@@ -467,7 +467,10 @@ export const IPC = {
   graphStatus: 'graph:status',
   graphChanged: 'graph:changed',
   graphEnsure: 'graph:ensure',
-  graphReindex: 'graph:reindex'
+  graphReindex: 'graph:reindex',
+  agentsScan: 'agents:scan',
+  agentsApply: 'agents:apply',
+  agentsUndo: 'agents:undo'
 } as const
 
 // ---------- 1.2.0: grafo do codebase (CodeGraph) ----------
@@ -478,6 +481,20 @@ export interface GraphStatus {
   projectId: string
   state: GraphState
   message?: string
+}
+
+export type ToolsPatch =
+  | { kind: 'patch'; lineIndex: number; before: string; after: string }
+  /** Sem `tools:` (herda tudo) ou já contém a ferramenta. */
+  | { kind: 'has-access' }
+  /** Formato que não dá para editar com segurança. */
+  | { kind: 'manual' }
+
+/** Agente que ainda não enxerga o CodeGraph (lista de ferramentas fechada). */
+export interface AgentToolsItem {
+  path: string
+  scope: 'user' | 'project'
+  patch: Extract<ToolsPatch, { kind: 'patch' | 'manual' }>
 }
 
 export interface CockpitApi {
@@ -586,6 +603,13 @@ export interface CockpitApi {
     ensure(projectId: string): Promise<GraphStatus>
     reindex(projectId: string): Promise<GraphStatus>
     onChanged(cb: (s: GraphStatus) => void): () => void
+  }
+  agents: {
+    /** Agentes (do usuário e do projeto) que precisam de mcp__codegraph em `tools:`. */
+    scan(projectId: string | null): Promise<AgentToolsItem[]>
+    apply(projectId: string | null, paths: string[]): Promise<{ applied: number; skipped: string[] }>
+    /** Restaura os arquivos da última liberação. */
+    undo(): Promise<{ restored: number }>
   }
   browser: {
     /** Abre (ou foca) a janela do navegador; com URL, abre numa aba nova. */

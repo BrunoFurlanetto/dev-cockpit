@@ -17,7 +17,7 @@ import type {
   GraphStatus
 } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
-import { Setup } from './components/Setup'
+import { Setup, type Section } from './components/Setup'
 import { Home } from './components/Home'
 import { ProjectView, type ClaudeTab } from './components/ProjectView'
 import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './components/PromptDialog'
@@ -46,8 +46,13 @@ function EngineLabel({ docker }: { docker: DockerSummary | null }): React.JSX.El
 const CODEGRAPH_INSTALL = 'npm i -g @colbymchenry/codegraph'
 const CODEGRAPH_INSTALL_PS = 'irm https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.ps1 | iex'
 
-function GraphLabel({ projectId, onInstall }: { projectId: string; onInstall: () => void }): React.JSX.Element | null {
+function GraphLabel({ projectId, onInstall, onAgents }: { projectId: string; onInstall: () => void; onAgents: () => void }): React.JSX.Element | null {
   const [status, setStatus] = useState<GraphStatus | null>(null)
+  const [blocked, setBlocked] = useState(0)
+  useEffect(() => {
+    if (status?.state !== 'ready') return
+    void window.cockpit.agents.scan(projectId).then((items) => setBlocked(items.filter((i) => i.patch.kind === 'patch').length))
+  }, [projectId, status?.state])
   useEffect(() => {
     let alive = true
     void window.cockpit.graph.status(projectId).then((s) => alive && setStatus(s))
@@ -81,6 +86,15 @@ function GraphLabel({ projectId, onInstall }: { projectId: string; onInstall: ()
       <button className="statusbar-link" onClick={reindex}>
         reindexar
       </button>
+      {status.state === 'ready' && blocked > 0 && (
+        <>
+          {' '}
+          ·{' '}
+          <button className="statusbar-link" onClick={onAgents} title="Agentes com tools: fechado ainda não enxergam o grafo">
+            liberar nos agentes ({blocked})
+          </button>
+        </>
+      )}
     </span>
   )
 }
@@ -89,6 +103,11 @@ export function App(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>('loading')
   const [config, setConfig] = useState<AppConfig | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<Section | undefined>(undefined)
+  // A seção pedida (ex.: "liberar nos agentes") vale só para aquela abertura.
+  useEffect(() => {
+    if (!settingsOpen) setSettingsSection(undefined)
+  }, [settingsOpen])
   const [projects, setProjects] = useState<ProjectInfo[] | null>(null)
   const [openTabs, setOpenTabs] = useState<ProjectInfo[]>([])
   const [active, setActive] = useState<string>('home')
@@ -558,6 +577,8 @@ export function App(): React.JSX.Element {
               initial={config}
               onSaved={onConfigSaved}
               onCancel={settingsOpen ? () => setSettingsOpen(false) : undefined}
+              activeProjectId={openTabs.find((t) => t.id === active)?.id ?? null}
+              initialSection={settingsSection}
             />
           </div>
         )}
@@ -679,6 +700,10 @@ ${CODEGRAPH_INSTALL_PS}
 Depois, clique em "verificar" no rodapé.`
                 )
                 if (ok) sendRequest(activeProject.id, { type: 'shellCommand', text: CODEGRAPH_INSTALL })
+              }}
+              onAgents={() => {
+                setSettingsSection('grafo')
+                setSettingsOpen(true)
               }}
             />
             <EngineLabel docker={docker} />

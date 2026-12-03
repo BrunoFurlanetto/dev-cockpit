@@ -123,6 +123,11 @@ const api: CockpitApi = {
     reindex: (id) => ipcRenderer.invoke(IPC.graphReindex, id),
     onChanged: (cb) => subscribe<[GraphStatus]>(IPC.graphChanged, cb)
   },
+  agents: {
+    scan: (id) => ipcRenderer.invoke(IPC.agentsScan, id),
+    apply: (id, paths) => ipcRenderer.invoke(IPC.agentsApply, id, paths),
+    undo: () => ipcRenderer.invoke(IPC.agentsUndo)
+  },
   browser: {
     open: (url) => ipcRenderer.send(IPC.browserOpen, url),
     extensions: () => ipcRenderer.invoke(IPC.browserExtensions),

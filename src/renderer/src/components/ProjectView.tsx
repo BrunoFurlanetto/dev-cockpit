@@ -207,7 +207,7 @@ export function ProjectView(props: Props): React.JSX.Element {
           const cur = list.find((x) => x.key === s.key)
           if (!cur?.pendingPrompt || !cur.ptyId) return list
           // PowerShell: digita o comando direto (sem bracketed paste).
-          if (cur.kind === 'shell') window.cockpit.pty.write(cur.ptyId, `${cur.pendingPrompt}`)
+          if (cur.kind === 'shell') window.cockpit.pty.write(cur.ptyId, `${cur.pendingPrompt}\r`)
           else pasteAndSubmit(cur.ptyId, cur.pendingPrompt)
           return list.map((x) => (x.key === s.key ? { ...x, pendingPrompt: undefined } : x))
         })

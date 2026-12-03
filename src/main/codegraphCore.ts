@@ -1,4 +1,5 @@
 // Partes puras da integração com o CodeGraph (sem electron, testáveis).
+import { resolve } from 'node:path'
 
 /** Acrescenta `line` ao texto do .git/info/exclude; null se já estiver lá. Mantém o final de linha do arquivo. */
 export function addExcludeLine(excludeText: string, line: string): string | null {
@@ -34,4 +35,17 @@ export function indexPlan(hasDir: boolean, hasMarker: boolean): string[] | null 
 /** No Windows o CLI roda via shell: matar só o filho deixaria o codegraph órfão. */
 export function killTreeCommand(pid: number, platform: NodeJS.Platform): [string, string[]] | null {
   return platform === 'win32' ? ['taskkill', ['/T', '/F', '/PID', String(pid)]] : null
+}
+
+/** `.git` arquivo (worktree/submódulo): `gitdir: <caminho>` → caminho absoluto; sem a linha → null. */
+export function parseGitdirFile(text: string, projectPath: string): string | null {
+  const m = text.match(/^gitdir:\s*(.+)$/m)
+  const target = m?.[1].trim()
+  return target ? resolve(projectPath, target) : null
+}
+
+/** Diretório git comum (onde fica `info/exclude`): worktree usa o `commondir`; submódulo, o próprio gitdir. */
+export function commonGitDir(gitDir: string, commondirText: string | null): string {
+  const rel = commondirText?.trim()
+  return rel ? resolve(gitDir, rel) : gitDir
 }

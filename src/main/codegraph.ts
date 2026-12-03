@@ -3,7 +3,7 @@ import { existsSync, promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { GraphStatus } from '@shared/ipc'
-import { addExcludeLine, indexPlan, killTreeCommand, mcpConfigJson, READY_MARKER } from './codegraphCore'
+import { addExcludeLine, commonGitDir, indexPlan, killTreeCommand, mcpConfigJson, parseGitdirFile, READY_MARKER } from './codegraphCore'
 
 /**
  * Grafo do codebase via CodeGraph: detecta o CLI, indexa o projeto ao abrir
@@ -96,9 +96,21 @@ export function graphStatus(projectId: string): GraphStatus {
   return statuses.get(projectId) ?? { projectId, state: available ? 'ready' : 'not-installed' }
 }
 
+/** Diretório git onde fica `info/exclude`; worktree e submódulo têm `.git` como arquivo. Null se não resolver. */
+async function excludeGitDir(cwd: string): Promise<string | null> {
+  const dotGit = join(cwd, '.git')
+  const stat = await fs.stat(dotGit).catch(() => null)
+  if (!stat) return null
+  if (stat.isDirectory()) return dotGit
+  const gitDir = parseGitdirFile(await fs.readFile(dotGit, 'utf8'), cwd)
+  if (!gitDir || !existsSync(gitDir)) return null
+  const commondir = await fs.readFile(join(gitDir, 'commondir'), 'utf8').catch(() => null)
+  return commonGitDir(gitDir, commondir)
+}
+
 async function ensureExclude(cwd: string): Promise<void> {
-  const gitDir = join(cwd, '.git')
-  if (!existsSync(gitDir)) return
+  const gitDir = await excludeGitDir(cwd)
+  if (!gitDir) return
   const file = join(gitDir, 'info', 'exclude')
   let text = ''
   try {
@@ -134,11 +146,8 @@ export async function ensureIndex(projectId: string, cwd: string): Promise<Graph
   if (indexing.has(cwd)) return graphStatus(projectId)
   const plan = indexPlan(existsSync(join(cwd, '.codegraph')), existsSync(join(cwd, '.codegraph', READY_MARKER)))
   if (!plan) return setStatus({ projectId, state: 'ready' })
-  try {
-    await ensureExclude(cwd)
-  } catch (err) {
-    return setStatus({ projectId, state: 'error', message: `não foi possível editar .git/info/exclude: ${String(err)}` })
-  }
+  // Sem exclude o índice segue: o `init` já grava `.codegraph/.gitignore`.
+  await ensureExclude(cwd).catch(() => undefined)
   return runIndex(projectId, cwd, plan)
 }
 

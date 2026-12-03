@@ -39,8 +39,10 @@ import {
   sessionInput,
   sessionOutput,
   startClaudeHooks,
+  graphArgs,
   stopClaudeHooks
 } from './claudeHooks'
+import { ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
 import {
   activate as browserActivate,
   back as browserBack,
@@ -241,9 +243,9 @@ function registerIpc(): void {
     if (kind === 'claude') {
       if (isSessionId(opts.claudeSessionId)) {
         claudeId = opts.claudeSessionId
-        command = cfg.claudeCommand + claudeArgs(claudeId, Boolean(opts.resume))
+        command = cfg.claudeCommand + claudeArgs(claudeId, Boolean(opts.resume), cwd)
       } else {
-        command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '')
+        command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '') + graphArgs(cwd)
       }
       title = `claude · ${opts.projectId}`
     } else if (kind === 'command') {
@@ -407,6 +409,17 @@ function registerIpc(): void {
   ipcMain.handle(IPC.cdpInfo, () => cdpAtStartup)
 
   // To-do por projeto.
+  // Grafo: o renderer manda só o id; a pasta vem da configuração (nunca um caminho arbitrário).
+  const graphCwd = (id: unknown): string | null => (typeof id === 'string' ? resolveProjectPath(getConfig().projectsDir, id) : null)
+  ipcMain.handle(IPC.graphStatus, (_e, id: unknown) => (typeof id === 'string' ? graphStatus(id) : null))
+  ipcMain.handle(IPC.graphEnsure, (_e, id: unknown) => {
+    const cwd = graphCwd(id)
+    return cwd ? ensureIndex(id as string, cwd) : null
+  })
+  ipcMain.handle(IPC.graphReindex, (_e, id: unknown) => {
+    const cwd = graphCwd(id)
+    return cwd ? reindex(id as string, cwd) : null
+  })
   ipcMain.handle(IPC.todosGet, (_e, id: unknown) => getTodos(id))
   ipcMain.handle(IPC.todosSet, (_e, id: unknown, items: unknown) => saveTodos(id, items))
   ipcMain.handle(IPC.todosCounts, () => todoCounts())
@@ -445,6 +458,10 @@ if (!gotLock) {
     // Antes da janela: o arquivo de hooks precisa existir quando a primeira sessão do Claude abrir.
     await startClaudeHooks((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.claudeState, s)
+    }).catch(() => undefined)
+    // Também antes da janela: a configuração MCP do grafo entra no comando das sessões.
+    await initCodegraph((s) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.graphChanged, s)
     }).catch(() => undefined)
     startTimeTracking((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.timeChanged, s)

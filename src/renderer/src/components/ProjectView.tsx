@@ -417,6 +417,13 @@ export function ProjectView(props: Props): React.JSX.Element {
     setSessions(next)
   }
 
+  // ---------- Grafo do codebase ----------
+
+  // Abrir o projeto cria o índice do CodeGraph na primeira vez (o main ignora se não houver CLI ou git).
+  useEffect(() => {
+    void window.cockpit.graph.ensure(project.id)
+  }, [project.id])
+
   // ---------- Finalizar sessão ----------
 
   const [finalizeNote, setFinalizeNote] = useState<string | null>(null)

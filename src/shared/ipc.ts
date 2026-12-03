@@ -463,8 +463,22 @@ export const IPC = {
   cdpInfo: 'cdp:info',
   todosGet: 'todos:get',
   todosSet: 'todos:set',
-  todosCounts: 'todos:counts'
+  todosCounts: 'todos:counts',
+  graphStatus: 'graph:status',
+  graphChanged: 'graph:changed',
+  graphEnsure: 'graph:ensure',
+  graphReindex: 'graph:reindex'
 } as const
+
+// ---------- 1.2.0: grafo do codebase (CodeGraph) ----------
+
+export type GraphState = 'not-installed' | 'indexing' | 'ready' | 'error'
+
+export interface GraphStatus {
+  projectId: string
+  state: GraphState
+  message?: string
+}
 
 export interface CockpitApi {
   config: {
@@ -565,6 +579,13 @@ export interface CockpitApi {
     set(projectId: string, items: TodoItem[]): Promise<TodoItem[]>
     /** Tarefas pendentes por projeto. */
     counts(): Promise<Record<string, number>>
+  }
+  graph: {
+    status(projectId: string): Promise<GraphStatus>
+    /** Ao abrir o projeto: cria o índice na primeira vez. */
+    ensure(projectId: string): Promise<GraphStatus>
+    reindex(projectId: string): Promise<GraphStatus>
+    onChanged(cb: (s: GraphStatus) => void): () => void
   }
   browser: {
     /** Abre (ou foca) a janela do navegador; com URL, abre numa aba nova. */

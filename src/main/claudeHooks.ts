@@ -4,6 +4,8 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { ClaudeSessionState, ClaudeState } from '@shared/ipc'
+import { mcpConfigPathFor } from './codegraph'
+import { psQuote } from './codegraphCore'
 
 /**
  * Recebe os hooks do Claude Code (SessionStart, UserPromptSubmit, Stop,
@@ -168,9 +170,15 @@ export function stopClaudeHooks(): void {
 }
 
 /** Trecho a acrescentar ao comando do Claude. */
-export function claudeArgs(sessionId: string, resume: boolean): string {
-  const settings = settingsPath ? ` --settings '${settingsPath.replace(/'/g, "''")}'` : ''
-  return `${resume ? ` --resume ${sessionId}` : ` --session-id ${sessionId}`}${settings}`
+export function claudeArgs(sessionId: string, resume: boolean, cwd: string): string {
+  const settings = settingsPath ? ` --settings ${psQuote(settingsPath)}` : ''
+  return `${resume ? ` --resume ${sessionId}` : ` --session-id ${sessionId}`}${settings}${graphArgs(cwd)}`
+}
+
+/** `--mcp-config` com o CodeGraph quando o projeto tem índice pronto (nunca --strict-mcp-config). */
+export function graphArgs(cwd: string): string {
+  const mcp = mcpConfigPathFor(cwd)
+  return mcp ? ` --mcp-config ${psQuote(mcp)}` : ''
 }
 
 /** Uma sessão do Claude começou (aba aberta). */

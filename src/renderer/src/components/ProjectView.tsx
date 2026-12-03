@@ -206,11 +206,13 @@ export function ProjectView(props: Props): React.JSX.Element {
         setSessions((list) => {
           const cur = list.find((x) => x.key === s.key)
           if (!cur?.pendingPrompt || !cur.ptyId) return list
-          pasteAndSubmit(cur.ptyId, cur.pendingPrompt)
+          // PowerShell: digita o comando direto (sem bracketed paste).
+          if (cur.kind === 'shell') window.cockpit.pty.write(cur.ptyId, `${cur.pendingPrompt}`)
+          else pasteAndSubmit(cur.ptyId, cur.pendingPrompt)
           return list.map((x) => (x.key === s.key ? { ...x, pendingPrompt: undefined } : x))
         })
       }
-      if (st?.ready) send()
+      if (st?.ready || s.kind === 'shell') send()
       else timers.push(setTimeout(send, READY_FALLBACK_MS))
     }
     return () => timers.forEach(clearTimeout)
@@ -666,6 +668,7 @@ export function ProjectView(props: Props): React.JSX.Element {
       runCommand(request.commandId, c?.label)
     } else if (request.type === 'claude') addSession('claude')
     else if (request.type === 'finalize') startFinalize(current)
+    else if (request.type === 'shellCommand') addSession('shell', request.text)
     else if (request.type === 'shell') addSession('shell')
     else if (request.type === 'togglePanels') setLayout({ rightHidden: !layout.rightHidden })
     else if (request.type === 'note') {

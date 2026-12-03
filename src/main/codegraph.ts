@@ -116,7 +116,8 @@ async function runIndex(projectId: string, cwd: string, args: string[]): Promise
 
 /** Ao abrir um projeto com git: cria o índice na primeira vez. */
 export async function ensureIndex(projectId: string, cwd: string): Promise<GraphStatus> {
-  if (!(await codegraphAvailable())) return setStatus({ projectId, state: 'not-installed' })
+  // Sem CLI na última checagem: verifica de novo (pode ter sido instalado agora).
+  if (!(await codegraphAvailable(available !== true))) return setStatus({ projectId, state: 'not-installed' })
   if (!existsSync(join(cwd, '.git'))) return setStatus({ projectId, state: 'error', message: 'projeto sem git' })
   if (indexing.has(cwd)) return graphStatus(projectId)
   if (existsSync(join(cwd, '.codegraph'))) return setStatus({ projectId, state: 'ready' })

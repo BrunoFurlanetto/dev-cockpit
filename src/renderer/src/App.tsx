@@ -13,7 +13,8 @@ import type {
   VaultIndex,
   VaultNote,
   VaultSummary,
-  ClaudeSessionState
+  ClaudeSessionState,
+  GraphStatus
 } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
 import { Setup } from './components/Setup'
@@ -40,6 +41,48 @@ function EngineLabel({ docker }: { docker: DockerSummary | null }): React.JSX.El
   const e = docker.engine
   if (!e.up) return <span>Docker Engine parado</span>
   return <span>{`Docker Engine${e.version ? ` ${e.version}` : ''}${e.platform ? ` · ${e.platform}` : ''}`}</span>
+}
+
+const CODEGRAPH_INSTALL = 'npm i -g @colbymchenry/codegraph'
+const CODEGRAPH_INSTALL_PS = 'irm https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.ps1 | iex'
+
+function GraphLabel({ projectId, onInstall }: { projectId: string; onInstall: () => void }): React.JSX.Element | null {
+  const [status, setStatus] = useState<GraphStatus | null>(null)
+  useEffect(() => {
+    let alive = true
+    void window.cockpit.graph.status(projectId).then((s) => alive && setStatus(s))
+    const off = window.cockpit.graph.onChanged((s) => {
+      if (s.projectId === projectId) setStatus(s)
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [projectId])
+  if (!status) return null
+  const reindex = (): void => void window.cockpit.graph.reindex(projectId).then(setStatus)
+  if (status.state === 'not-installed')
+    return (
+      <span>
+        grafo: não instalado ·{' '}
+        <button className="statusbar-link" onClick={onInstall}>
+          instalar
+        </button>{' '}
+        ·{' '}
+        <button className="statusbar-link" onClick={() => void window.cockpit.graph.ensure(projectId).then(setStatus)}>
+          verificar
+        </button>
+      </span>
+    )
+  if (status.state === 'indexing') return <span>grafo: indexando…</span>
+  return (
+    <span title={status.state === 'error' ? status.message : 'CodeGraph disponível nas sessões do Claude'}>
+      {status.state === 'error' ? 'grafo: erro' : 'grafo: pronto'} ·{' '}
+      <button className="statusbar-link" onClick={reindex}>
+        reindexar
+      </button>
+    </span>
+  )
 }
 
 export function App(): React.JSX.Element {
@@ -621,6 +664,23 @@ export function App(): React.JSX.Element {
             )}
             <span>{activeProject.path}</span>
             <span className="spacer" />
+            <GraphLabel
+              projectId={activeProject.id}
+              onInstall={() => {
+                const ok = window.confirm(
+                  `Instalar o CodeGraph (grafo do codebase para os agentes)?
+
+O comando abaixo roda num PowerShell deste projeto:
+${CODEGRAPH_INSTALL}
+
+Sem Node/npm, use o instalador oficial:
+${CODEGRAPH_INSTALL_PS}
+
+Depois, clique em "verificar" no rodapé.`
+                )
+                if (ok) sendRequest(activeProject.id, { type: 'shellCommand', text: CODEGRAPH_INSTALL })
+              }}
+            />
             <EngineLabel docker={docker} />
             {vaultSummary?.name && <span>vault: {vaultSummary.name}</span>}
             <span>{savedLayouts.has(activeProject.id) ? `layout salvo: ${activeProject.name}` : 'layout padrão'}</span>

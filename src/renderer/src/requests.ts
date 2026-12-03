@@ -13,6 +13,8 @@ export type ProjectRequest =
   | { nonce: number; type: 'toggleReview' }
   | { nonce: number; type: 'focusSession'; sessionId: string }
   | { nonce: number; type: 'finalize' }
+  /** Abre um PowerShell e roda o comando (instalação do CodeGraph). */
+  | { nonce: number; type: 'shellCommand'; text: string }
 
 /** Pedido sem o nonce (distribui o Omit sobre cada variante da união). */
 export type ProjectRequestBody = ProjectRequest extends infer R ? (R extends unknown ? Omit<R, 'nonce'> : never) : never

@@ -94,6 +94,7 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
     },
-    "copyright": "Copyright © 2026 Bruno Furlanetto"
+    "copyright": "Copyright © 2026 Bruno Furlanetto",
+    "publish": null
   }
 }

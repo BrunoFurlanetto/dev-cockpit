@@ -14,14 +14,13 @@ import type {
   VaultNote,
   VaultSummary,
   ClaudeSessionState,
-  GraphStatus,
-  PullRequestDetail
+  GraphStatus
 } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
 import { Setup, type Section } from './components/Setup'
 import { Home } from './components/Home'
 import { ProjectView, type ClaudeTab } from './components/ProjectView'
-import type { PrSendItem } from './components/PullRequestsPanel'
+import type { PromptSource } from './prPrompt'
 import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './components/PromptDialog'
 import { Toast } from './components/Toast'
 import { Palette, type PaletteItem } from './components/Palette'
@@ -125,9 +124,7 @@ export function App(): React.JSX.Element {
   const [vaultChange, setVaultChange] = useState<VaultChange | null>(null)
   const [claudeStates, setClaudeStates] = useState<Record<string, ClaudeSessionState>>({})
   const [claudeTabs, setClaudeTabs] = useState<Record<string, ClaudeTab[]>>({})
-  const [promptNote, setPromptNote] = useState<{ note: VaultNote; projectId: string } | null>(null)
-  // Comentários de PR a caminho do Claude (modal na Task 9).
-  const [, setPromptPr] = useState<{ pr: PullRequestDetail; items: PrSendItem[]; projectId: string } | null>(null)
+  const [prompt, setPrompt] = useState<{ source: PromptSource; projectId: string } | null>(null)
   const [gitInfo, setGitInfo] = useState<Record<string, { branch: string | null; changed: number }>>({})
 
   useEffect(() => {
@@ -625,8 +622,8 @@ export function App(): React.JSX.Element {
                   onOpenSettings={() => setSettingsOpen(true)}
                   claudeStates={claudeStates}
                   onClaudeTabs={(tabs) => setClaudeTabs((m) => ({ ...m, [p.id]: tabs }))}
-                  onImplement={(note) => setPromptNote({ note, projectId: p.id })}
-                  onSendPr={(pr, items) => setPromptPr({ pr, items, projectId: p.id })}
+                  onImplement={(note) => setPrompt({ source: { kind: 'note', note }, projectId: p.id })}
+                  onSendPr={(pr, items) => setPrompt({ source: { kind: 'pr', pr, items }, projectId: p.id })}
                   shortcuts={shortcuts}
                   terminalFont={{ family: config.terminalFontFamily, size: config.terminalFontSize }}
                   finalizeMessage={config.finalizeMessage}
@@ -649,17 +646,17 @@ export function App(): React.JSX.Element {
           </>
         )}
 
-        {promptNote && projects && (
+        {prompt && projects && (
           <PromptDialog
-            note={promptNote.note}
+            source={prompt.source}
             projects={[...projects].sort((a, b) => {
-              const rank = (x: ProjectInfo): number => (x.id === promptNote.projectId ? 0 : openTabs.some((t) => t.id === x.id) ? 1 : 2)
+              const rank = (x: ProjectInfo): number => (x.id === prompt.projectId ? 0 : openTabs.some((t) => t.id === x.id) ? 1 : 2)
               return rank(a) - rank(b) || a.name.localeCompare(b.name, 'pt-BR')
             })}
-            defaultProjectId={promptNote.projectId}
+            defaultProjectId={prompt.projectId}
             sessionsByProject={sessionsForPrompt}
             onSend={sendPrompt}
-            onClose={() => setPromptNote(null)}
+            onClose={() => setPrompt(null)}
           />
         )}
 

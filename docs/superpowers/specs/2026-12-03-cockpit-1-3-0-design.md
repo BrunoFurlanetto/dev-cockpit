@@ -1,25 +1,23 @@
-# Dev Cockpit 1.3.0 — Viewer do grafo e Obsidian garantido antes do Claude
+# Dev Cockpit 1.3.0 — Obsidian garantido antes do Claude
 
 ## Intenção
 
-Duas dores do uso diário de Bruno:
+Uma dor do uso diário de Bruno:
 
-1. **Ver o grafo do codebase.** A 1.2.0 indexa cada projeto com o CodeGraph e entrega o grafo ao Claude por MCP, mas Bruno não tem onde *olhar* o grafo. O CodeGraph anuncia um viewer web (`codegraph ui`), ainda não lançado. A 1.3.0 deixa um botão que o abre no navegador do cockpit.
-2. **O MCP do Obsidian falha ao abrir sessões.** O MCP `obsidian` é um servidor SSE (`http://localhost:22360/sse`) servido por um plugin de dentro do Obsidian: só existe com o Obsidian aberto. O Claude Code conecta os MCPs uma vez, ao iniciar a sessão. Se o Obsidian ainda não subiu, a sessão fica sem as ferramentas do vault (que o protocolo de abertura/fechamento de sessão e todos os agentes usam) até Bruno reconectar à mão com `/mcp`.
+**O MCP do Obsidian falha ao abrir sessões.** O MCP `obsidian` é um servidor SSE (`http://localhost:22360/sse`) servido por um plugin de dentro do Obsidian: só existe com o Obsidian aberto. O Claude Code conecta os MCPs uma vez, ao iniciar a sessão. Se o Obsidian ainda não subiu, a sessão fica sem as ferramentas do vault (que o protocolo de abertura/fechamento de sessão e todos os agentes usam) até Bruno reconectar à mão com `/mcp`.
 
-Mais algumas correções pequenas que ficaram pendentes da revisão da 1.2.0 (seção Parte 3).
+Mais algumas correções pequenas que ficaram pendentes da revisão da 1.2.0 (Parte 2).
 
 A correção do botão "Finalizar sessão" que estava prevista aqui já saiu na **1.2.1**.
 
 ## Objetivos
 
-- Botão **"ver grafo"** abre o viewer do CodeGraph do projeto ativo na janela do navegador do cockpit — funcional assim que o CodeGraph lançar o `codegraph ui` (ainda não lançado; ver Parte 1).
 - Ao abrir o cockpit e antes de cada sessão nova do Claude, o MCP do Obsidian já está de pé — o cockpit abre o Obsidian se precisar — para a sessão nascer com as ferramentas do vault.
 - Rodapé mostra se o MCP do vault está conectado.
 
 ## Não objetivos
 
-- Desenhar o grafo pelo cockpit (o viewer é o do CodeGraph).
+- Visualizar o grafo do codebase (ver "Fora desta versão").
 - Reconectar MCP de sessão já aberta: o Claude Code não expõe isso ao cockpit; continua sendo `/mcp`.
 - Trocar o MCP do Obsidian por um que leia os arquivos direto: mudaria os nomes das ferramentas (`mcp__obsidian__*`) que estão nos `tools:` de todos os agentes e nas skills.
 - Gerenciar o Obsidian além de abri-lo (fechar, trocar de vault, configurar plugin).
@@ -27,7 +25,6 @@ A correção do botão "Finalizar sessão" que estava prevista aqui já saiu na 
 ## Anti-objetivos (falha mesmo que funcione)
 
 - Abrir sessão do Claude **travar** esperando o Obsidian. A espera é limitada; depois a sessão abre mesmo assim, com aviso.
-- Processos `codegraph ui` órfãos depois de fechar projeto ou app.
 - Alterar `~/.claude.json`, `~/.claude/` ou a configuração do Obsidian. O cockpit só **lê** o `~/.claude.json`.
 
 ## Restrições (herdadas, valem para tudo)
@@ -41,40 +38,13 @@ A correção do botão "Finalizar sessão" que estava prevista aqui já saiu na 
 
 ---
 
-## Parte 1 — Botão "ver grafo" (viewer do CodeGraph no navegador do cockpit)
+## Fora desta versão — viewer do grafo
 
-### Situação do CodeGraph (verificada em 2026-12-03)
-
-O viewer web `codegraph ui` está documentado, mas **não existe em nenhuma versão publicada**: a mais nova no npm é a 1.6.7, e nela `codegraph ui` sai com código 1 e a mensagem `'codegraph ui' is not in this release yet. The browser viewer is coming in an upcoming release.` Opções documentadas (não verificáveis hoje): `--port <n>`, `--no-open`, `--read-only`; escuta só em `127.0.0.1`, porta padrão 4747.
-
-### Abordagens consideradas
-
-| Abordagem | Troca | Decisão |
-|---|---|---|
-| Tela do projeto com o viewer embutido (iframe/WebContentsView) | Integrado; exige CSP/isolamento e construir sobre uma interface que ainda não existe. | Descartada por ora. |
-| **Botão que abre o viewer na janela do navegador do cockpit** | Pouco código, nada embutido; funciona sozinho quando o CodeGraph lançar o `ui`. Janela separada. | **Escolhida por Bruno.** |
-| Desenhar o grafo no cockpit | Refaria o viewer do CodeGraph. | Descartada. |
-
-### Comportamento
-
-- Link **"ver grafo"** no rodapé, junto do estado do grafo, visível quando o grafo do projeto ativo está **pronto**. Também como ação na paleta (Ctrl K).
-- Clique → main garante um servidor do viewer para o projeto ativo e abre a URL na **janela do navegador do cockpit** (`browser.open(url)`, já existente).
-  - `codegraph ui --no-open --read-only --port <porta>` com `cwd` = pasta do projeto; porta livre em `127.0.0.1` escolhida pelo cockpit.
-  - Pronto quando `GET http://127.0.0.1:<porta>/` responder (polling curto, limite ~15 s); então abre a URL.
-  - Um processo por projeto, reaproveitado no clique seguinte. Encerrado ao fechar a aba do projeto (o renderer avisa o main no `closeProject`) e ao sair do app, matando a árvore no Windows (`killTreeCommand`).
-  - Mesmas regras do `run()` de `codegraph.ts`: argumentos fixos, `shell` no win32, `stdin` fechado.
-- **Viewer ainda não lançado** (saída contém `not in this release`, ou o processo sai antes de responder com menção a `ui` desconhecido): toast "O viewer do grafo ainda não foi lançado pelo CodeGraph (versão instalada X). Quando sair, use `codegraph upgrade`." Nenhum processo fica rodando.
-- **Outro erro** (porta, flag com outro nome numa versão futura, timeout): toast com a última linha da saída do CLI.
-- Na janela do navegador do cockpit o viewer é uma página `http://127.0.0.1` comum, com as mesmas regras que a janela já aplica a qualquer site (perfil isolado, sandbox). Nada novo a liberar.
-
-### IPC
-
-- `graph:openUi(projectId)` → `{ ok: true; url } | { ok: false; reason: 'not-installed' | 'not-ready' | 'not-released' | 'error'; message? }`. O renderer abre a URL no navegador do cockpit em caso de sucesso.
-- `graph:uiStop(projectId)` chamado no `closeProject`.
+O viewer web do CodeGraph (`codegraph ui`) está documentado, mas **não existe em nenhuma versão publicada** (verificado em 2026-12-03: a mais nova no npm é a 1.6.7, e nela `codegraph ui` responde `'codegraph ui' is not in this release yet`). Sem ele não há o que mostrar, nem embutido no cockpit nem no navegador. Bruno decidiu tirar o viewer da 1.3.0. Quando o CodeGraph lançar o `ui`, o desenho preferido é uma **tela "Grafo" no projeto** (como Revisão do git e PRs), feito a partir da interface real.
 
 ---
 
-## Parte 2 — Obsidian garantido antes do Claude
+## Parte 1 — Obsidian garantido antes do Claude
 
 ### Abordagens consideradas
 
@@ -121,7 +91,7 @@ O viewer web `codegraph ui` está documentado, mas **não existe em nenhuma vers
 
 ---
 
-## Parte 3 — Correções pendentes da 1.2.0 (escolha minha; Bruno pode cortar)
+## Parte 2 — Correções pendentes da 1.2.0 (escolha minha; Bruno pode cortar)
 
 Incluí as que aparecem no uso diário; as demais seguem adiadas.
 
@@ -143,19 +113,18 @@ Seguem adiadas: rate limit secundário classificado como falta de acesso, `GIT_A
   - leitura do `~/.claude.json`: escopo de usuário, escopo de projeto com precedência, URL remota/stdio/ausente → desligado, JSON inválido → desligado;
   - checagem de porta com espera: abre no meio, estoura prazo, cancelamento por "abrir sem o vault";
   - montagem do link `obsidian://` (nome com espaço e acento);
-  - escolha de porta livre e classificação da saída do `codegraph ui` (`not-released` com a mensagem real da 1.6.7, `error`, pronto);
   - `psQuote` com aspas tipográficas; poda da seleção de PRs; `hasNextPage` na lista; caminho do git em worktree.
 - Manual (Bruno):
   - abrir o cockpit com o Obsidian fechado → Obsidian abre e o rodapé fica "conectado"; sessão nova tem `/mcp` com `obsidian` conectado;
   - Obsidian fechado e configuração automática desligada → aba espera 20 s e abre com o aviso; "abrir sem o vault" funciona;
-  - "ver grafo" com o CodeGraph 1.6.7 → toast de viewer não lançado e nenhum `codegraph` sobrando;
-  - quando o CodeGraph lançar o `ui`: "ver grafo" abre o viewer no navegador do cockpit; fechar o projeto/app encerra o processo.
+  - abrir o cockpit com o CodeGraph instalado → janela aparece sem esperar a checagem do CodeGraph;
+  - projeto em worktree → grafo indexa sem erro.
 
 ## Decisões que ficam com o builder
 
 - Onde fica a espera do Obsidian (renderer ou main) e como várias abas a compartilham.
 - Releitura vs observação do `~/.claude.json`.
-- Intervalos exatos de polling (porta, viewer pronto).
+- Intervalos exatos de polling da porta.
 
 ## Versão
 

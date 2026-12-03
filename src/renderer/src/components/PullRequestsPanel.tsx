@@ -268,7 +268,7 @@ export function PullRequestsPanel({ project, visible, onSendToClaude, onCount, o
         {head}
         <div className="panel review-empty pr-empty">
           <span>{errorText(listError)}</span>
-          {listError.kind === 'no-token' && <TokenForm onSaved={() => void refresh()} />}
+          {(listError.kind === 'no-token' || listError.kind === 'auth' || listError.kind === 'forbidden') && <TokenForm onSaved={() => void refresh()} />}
         </div>
       </div>
     )

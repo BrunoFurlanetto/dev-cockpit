@@ -2,8 +2,8 @@ import { existsSync, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { app } from 'electron'
-import type { AgentToolsItem } from '@shared/ipc'
-import { applyToolsPatch, planToolsPatch } from './agentToolsCore'
+import type { AgentToolsItem, ToolsPatch } from '@shared/ipc'
+import { applyToolsPatch, decodeUtf8Exact, planToolsPatch } from './agentToolsCore'
 
 /**
  * "Liberar nos agentes": acrescenta mcp__codegraph à linha `tools:` dos
@@ -39,13 +39,14 @@ async function agentFiles(cwd: string | null): Promise<{ path: string; scope: 'u
 export async function scanAgents(cwd: string | null): Promise<AgentToolsItem[]> {
   const items: AgentToolsItem[] = []
   for (const f of await agentFiles(cwd)) {
-    let text: string
+    let text: string | null
     try {
-      text = await fs.readFile(f.path, 'utf8')
+      text = decodeUtf8Exact(await fs.readFile(f.path))
     } catch {
       continue
     }
-    const patch = planToolsPatch(text, GRAPH_TOOL)
+    // Fora de UTF-8: o cockpit não reescreve (não garantiria os bytes); fica para edição manual.
+    const patch: ToolsPatch = text === null ? { kind: 'manual' } : planToolsPatch(text, GRAPH_TOOL)
     if (patch.kind === 'patch' || patch.kind === 'manual') items.push({ ...f, patch })
   }
   return items
@@ -64,16 +65,17 @@ export async function applyAgents(cwd: string | null, paths: string[]): Promise<
       continue
     }
     try {
-      const text = await fs.readFile(abs, 'utf8')
+      const raw = await fs.readFile(abs)
+      const text = decodeUtf8Exact(raw)
       // Recalcula na hora: se o arquivo mudou desde a prévia, o patch novo vale (ou nada a fazer).
-      const patch = planToolsPatch(text, GRAPH_TOOL)
-      if (patch.kind !== 'patch') {
+      const patch = text === null ? null : planToolsPatch(text, GRAPH_TOOL)
+      if (text === null || !patch || patch.kind !== 'patch') {
         skipped.push(p)
         continue
       }
       if (!manifest.files.length) await fs.mkdir(dir, { recursive: true })
       const backup = join(dir, `${manifest.files.length}.md`)
-      await fs.writeFile(backup, text, 'utf8')
+      await fs.writeFile(backup, raw) // bytes originais, para o desfazer ser exato
       manifest.files.push({ original: abs, backup })
       await fs.writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8')
       await fs.writeFile(abs, applyToolsPatch(text, patch), 'utf8')

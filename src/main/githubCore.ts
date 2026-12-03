@@ -3,7 +3,7 @@ import type { PrComment, PrErrorKind, PrReview, PrReviewThread, PullRequestDetai
 
 export class GithubError extends Error {
   constructor(
-    public kind: Exclude<PrErrorKind, 'no-remote' | 'no-token'>,
+    public kind: Exclude<PrErrorKind, 'no-remote'>,
     message: string,
     public resetAt?: string
   ) {
@@ -153,4 +153,27 @@ export function normalizePrDetail(json: Json): PullRequestDetail {
     threads,
     truncated
   }
+}
+
+/**
+ * Tenta cada fonte de token em ordem (GCM, depois manual). Credencial sem acesso
+ * (auth/forbidden) passa para a próxima: ex. token do GCM não autorizado no SSO da org
+ * e PAT manual autorizado. Outros erros não trocam de token.
+ */
+export async function withTokenFallback<T>(sources: (() => Promise<string | null>)[], attempt: (token: string) => Promise<T>): Promise<T> {
+  let last: GithubError | null = null
+  for (const source of sources) {
+    const token = await source()
+    if (!token) continue
+    try {
+      return await attempt(token)
+    } catch (err) {
+      if (err instanceof GithubError && (err.kind === 'auth' || err.kind === 'forbidden')) {
+        last = err
+        continue
+      }
+      throw err
+    }
+  }
+  throw last ?? new GithubError('no-token', 'Nenhuma credencial do GitHub encontrada')
 }

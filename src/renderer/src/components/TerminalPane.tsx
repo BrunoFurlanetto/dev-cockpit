@@ -5,6 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { SearchAddon } from '@xterm/addon-search'
 import type { CommandId, PtyCreated, SessionKind } from '@shared/ipc'
 import { attachSession, ensureTerminalBus } from '../terminalBus'
+import { isTerminalReport } from '../finalize'
 
 interface Props {
   projectId: string
@@ -149,7 +150,7 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
         )
         term.onData((data) => {
           if (ptyIdRef.current) window.cockpit.pty.write(ptyIdRef.current, data)
-          cbRef.current.onUserInput?.()
+          if (!isTerminalReport(data)) cbRef.current.onUserInput?.()
         })
         term.onResize(({ cols, rows }) => {
           if (ptyIdRef.current) window.cockpit.pty.resize(ptyIdRef.current, cols, rows)

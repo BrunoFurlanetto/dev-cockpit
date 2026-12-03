@@ -3,7 +3,7 @@ import { existsSync, promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import type { PrResult, PullRequestDetail, PullRequestSummary } from '@shared/ipc'
-import { GithubError, normalizePrDetail, normalizePrList, parseCredentialOutput, parseGithubRemote, PR_DETAIL_QUERY, PR_LIST_QUERY } from './githubCore'
+import { GithubError, withTokenFallback, normalizePrDetail, normalizePrList, parseCredentialOutput, parseGithubRemote, PR_DETAIL_QUERY, PR_LIST_QUERY } from './githubCore'
 
 /**
  * PRs abertos do projeto, só leitura, via GraphQL do GitHub.
@@ -96,10 +96,8 @@ async function graphql(token: string, query: string, variables: Record<string, u
 async function withRepo<T>(cwd: string, fn: (token: string, owner: string, repo: string) => Promise<T>): Promise<PrResult<T>> {
   const r = await repoOf(cwd)
   if (!r) return { ok: false, error: { kind: 'no-remote', message: 'PRs disponíveis só para repositórios do GitHub' } }
-  const token = (await credentialToken()) ?? (await manualToken())
-  if (!token) return { ok: false, error: { kind: 'no-token', message: 'Nenhuma credencial do GitHub encontrada' } }
   try {
-    return { ok: true, data: await fn(token, r.owner, r.repo) }
+    return { ok: true, data: await withTokenFallback([credentialToken, manualToken], (token) => fn(token, r.owner, r.repo)) }
   } catch (err) {
     if (err instanceof GithubError) return { ok: false, error: { kind: err.kind, message: err.message, resetAt: err.resetAt } }
     return { ok: false, error: { kind: 'network', message: 'falha ao consultar o GitHub' } }

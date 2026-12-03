@@ -57,3 +57,15 @@ test('tools: no corpo (fora do frontmatter) é ignorado', () => {
 test('arquivo sem frontmatter → has-access', () => {
   expect(planToolsPatch('# só texto\ntools: Read', T).kind).toBe('has-access')
 })
+
+test('tools: inline entre aspas ou com comentário → manual (não quebra o YAML)', () => {
+  expect(planToolsPatch(md('tools: "Read, Grep, Glob"'), T).kind).toBe('manual')
+  expect(planToolsPatch(md("tools: 'Read, Grep'"), T).kind).toBe('manual')
+  expect(planToolsPatch(md('tools: Read, Grep  # comentário'), T).kind).toBe('manual')
+})
+
+test('decodeUtf8Exact: só aceita bytes que voltam idênticos (ANSI com acento → null)', async () => {
+  const { decodeUtf8Exact } = await import('../src/main/agentToolsCore')
+  expect(decodeUtf8Exact(Buffer.from('---\ntools: Read\n---\nação', 'utf8'))).toBe('---\ntools: Read\n---\nação')
+  expect(decodeUtf8Exact(Buffer.from([0x61, 0xe7, 0xe3, 0x6f]))).toBeNull() // "ação" em Windows-1252
+})

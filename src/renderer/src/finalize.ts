@@ -38,3 +38,15 @@ export function finalizeReducer(phase: FinalizePhase, ev: FinalizeEvent): Finali
       return phase === 'closing' ? 'done' : phase
   }
 }
+
+/**
+ * Dados do xterm que são respostas automáticas, não digitação: relatório de foco
+ * (DECSET 1004: ESC[I / ESC[O), posição do cursor (ESC[r;cR) e atributos do terminal (ESC[?…c / ESC[>…c).
+ * Não devem cancelar a finalização.
+ */
+// eslint-disable-next-line no-control-regex
+const REPORT = /^(?:\x1b\[(?:I|O|\d+;\d+R|[?>][\d;]*c))+$/
+
+export function isTerminalReport(data: string): boolean {
+  return REPORT.test(data)
+}

@@ -51,3 +51,34 @@ test('data parcial + errors vira GithubError, não lista vazia', () => {
 test('repositório inexistente vira erro', () => {
   expect(() => normalizePrList({ data: { repository: null } })).toThrow(GithubError)
 })
+
+describe('withTokenFallback', () => {
+  test('token do GCM sem acesso (forbidden/auth) → tenta o token manual', async () => {
+    const { withTokenFallback, GithubError } = await import('../src/main/githubCore')
+    const used: string[] = []
+    const r = await withTokenFallback([async () => 'gcm', async () => 'manual'], async (t) => {
+      used.push(t)
+      if (t === 'gcm') throw new GithubError('forbidden', 'x')
+      return 'ok'
+    })
+    expect(r).toBe('ok')
+    expect(used).toEqual(['gcm', 'manual'])
+  })
+  test('sem nenhum token → no-token', async () => {
+    const { withTokenFallback } = await import('../src/main/githubCore')
+    await expect(withTokenFallback([async () => null, async () => null], async () => 'ok')).rejects.toMatchObject({ kind: 'no-token' })
+  })
+  test('erro de rede não troca de token; último erro de auth é propagado', async () => {
+    const { withTokenFallback, GithubError } = await import('../src/main/githubCore')
+    await expect(
+      withTokenFallback([async () => 'gcm', async () => 'manual'], async () => {
+        throw new GithubError('network', 'x')
+      })
+    ).rejects.toMatchObject({ kind: 'network' })
+    await expect(
+      withTokenFallback([async () => 'gcm', async () => 'manual'], async () => {
+        throw new GithubError('auth', 'x')
+      })
+    ).rejects.toMatchObject({ kind: 'auth' })
+  })
+})

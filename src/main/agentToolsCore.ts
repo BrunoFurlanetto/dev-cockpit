@@ -55,6 +55,8 @@ export function planToolsPatch(fileText: string, tool: string): ToolsPatch {
     }
 
     if (/^[>|&*!{]/.test(rest)) return { kind: 'manual' }
+    // Escalar inteiro entre aspas ou comentário na linha: acrescentar no fim quebraria o YAML.
+    if (/^['"]/.test(rest) || /\s#/.test(rest)) return { kind: 'manual' }
 
     if (rest.startsWith('[')) {
       if (!rest.endsWith(']')) return { kind: 'manual' }
@@ -78,4 +80,10 @@ export function applyToolsPatch(fileText: string, patch: Extract<ToolsPatch, { k
   if (lines[patch.lineIndex] !== patch.before) throw new Error('o arquivo mudou desde a prévia')
   lines[patch.lineIndex] = patch.after
   return bom + lines.map((l, i) => l + seps[i]).join('')
+}
+
+/** Decodifica UTF-8 só se for reversível byte a byte; arquivo em outra codificação → null (fica manual). */
+export function decodeUtf8Exact(buf: Buffer): string | null {
+  const text = buf.toString('utf8')
+  return Buffer.from(text, 'utf8').equals(buf) ? text : null
 }

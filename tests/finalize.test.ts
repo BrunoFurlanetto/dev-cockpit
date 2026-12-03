@@ -35,3 +35,9 @@ test('constantes do spec', () => {
     'Finalize esta sessão: registre o que for necessário seguindo o protocolo de fechamento de sessão do projeto. Não inicie nenhuma tarefa nova.'
   )
 })
+
+test('isTerminalReport: relatórios automáticos do xterm não contam como digitação', async () => {
+  const { isTerminalReport } = await import('../src/renderer/src/finalize')
+  for (const r of ['\x1b[I', '\x1b[O', '\x1b[12;40R', '\x1b[?1;2c', '\x1b[>0;276;0c', '\x1b[I\x1b[O']) expect(isTerminalReport(r)).toBe(true)
+  for (const r of ['a', '\r', '\x1b[A', '\x03', 'ls\r', '\x1b']) expect(isTerminalReport(r)).toBe(false)
+})

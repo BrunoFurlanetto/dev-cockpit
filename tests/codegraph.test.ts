@@ -39,3 +39,16 @@ test('mcpConfigJson no Windows passa por cmd /c (shim .cmd do npm)', () => {
     mcpServers: { codegraph: { command: 'cmd', args: ['/c', 'codegraph', 'serve', '--mcp'] } }
   })
 })
+
+test('indexPlan: sem pasta → init -y; pasta sem marcador (init interrompido) → index; com marcador → pronto', async () => {
+  const { indexPlan } = await import('../src/main/codegraphCore')
+  expect(indexPlan(false, false)).toEqual(['init', '-y'])
+  expect(indexPlan(true, false)).toEqual(['index'])
+  expect(indexPlan(true, true)).toBeNull()
+})
+
+test('killTreeCommand no Windows mata a árvore (cmd.exe + codegraph)', async () => {
+  const { killTreeCommand } = await import('../src/main/codegraphCore')
+  expect(killTreeCommand(1234, 'win32')).toEqual(['taskkill', ['/T', '/F', '/PID', '1234']])
+  expect(killTreeCommand(1234, 'linux')).toBeNull()
+})

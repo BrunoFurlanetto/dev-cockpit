@@ -3,7 +3,7 @@ import { existsSync, promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { GraphStatus } from '@shared/ipc'
-import { addExcludeLine, mcpConfigJson } from './codegraphCore'
+import { addExcludeLine, indexPlan, killTreeCommand, mcpConfigJson, READY_MARKER } from './codegraphCore'
 
 /**
  * Grafo do codebase via CodeGraph: detecta o CLI, indexa o projeto ao abrir
@@ -33,7 +33,8 @@ function run(args: string[], cwd: string, timeoutMs: number): Promise<RunResult>
   return new Promise((resolve) => {
     let output = ''
     let done = false
-    const child = spawn('codegraph', args, { cwd, shell: process.platform === 'win32', windowsHide: true })
+    // stdin fechado: nenhum prompt do CLI fica esperando resposta.
+    const child = spawn('codegraph', args, { cwd, shell: process.platform === 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const finish = (code: number | null): void => {
       if (done) return
       done = true
@@ -41,7 +42,9 @@ function run(args: string[], cwd: string, timeoutMs: number): Promise<RunResult>
       resolve({ code, output: output.slice(-4000) })
     }
     const timer = setTimeout(() => {
-      child.kill()
+      const tree = child.pid ? killTreeCommand(child.pid, process.platform) : null
+      if (tree) spawn(tree[0], tree[1], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill())
+      else child.kill()
       finish(null)
     }, timeoutMs)
     child.stdout?.on('data', (d: Buffer) => (output += d.toString()))
@@ -80,7 +83,7 @@ export async function codegraphAvailable(refresh = false): Promise<boolean> {
 /** Caminho do JSON MCP se o CLI existe e o projeto tem índice pronto; senão null (sessão abre sem grafo). */
 export function mcpConfigPathFor(cwd: string): string | null {
   if (!available || !mcpPath || indexing.has(cwd)) return null
-  return existsSync(join(cwd, '.codegraph')) ? mcpPath : null
+  return existsSync(join(cwd, '.codegraph', READY_MARKER)) ? mcpPath : null
 }
 
 export function graphStatus(projectId: string): GraphStatus {
@@ -106,7 +109,10 @@ async function runIndex(projectId: string, cwd: string, args: string[]): Promise
   setStatus({ projectId, state: 'indexing' })
   try {
     const r = await run(args, cwd, INDEX_TIMEOUT_MS)
-    if (r.code === 0) return setStatus({ projectId, state: 'ready' })
+    if (r.code === 0) {
+      await fs.writeFile(join(cwd, '.codegraph', READY_MARKER), new Date().toISOString(), 'utf8').catch(() => undefined)
+      return setStatus({ projectId, state: 'ready' })
+    }
     const message = r.code === null ? 'tempo esgotado ao indexar' : lastLine(r.output) || `codegraph saiu com código ${r.code}`
     return setStatus({ projectId, state: 'error', message })
   } finally {
@@ -120,13 +126,14 @@ export async function ensureIndex(projectId: string, cwd: string): Promise<Graph
   if (!(await codegraphAvailable(available !== true))) return setStatus({ projectId, state: 'not-installed' })
   if (!existsSync(join(cwd, '.git'))) return setStatus({ projectId, state: 'error', message: 'projeto sem git' })
   if (indexing.has(cwd)) return graphStatus(projectId)
-  if (existsSync(join(cwd, '.codegraph'))) return setStatus({ projectId, state: 'ready' })
+  const plan = indexPlan(existsSync(join(cwd, '.codegraph')), existsSync(join(cwd, '.codegraph', READY_MARKER)))
+  if (!plan) return setStatus({ projectId, state: 'ready' })
   try {
     await ensureExclude(cwd)
   } catch (err) {
     return setStatus({ projectId, state: 'error', message: `não foi possível editar .git/info/exclude: ${String(err)}` })
   }
-  return runIndex(projectId, cwd, ['init'])
+  return runIndex(projectId, cwd, plan)
 }
 
 /** Reindexação completa; se o índice estiver travado por outra sessão, mostra a mensagem do CodeGraph. */

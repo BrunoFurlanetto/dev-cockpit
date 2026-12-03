@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AppConfig, ExtensionStatus } from '@shared/ipc'
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatCombo, isValidCombo, type ShortcutAction, type ShortcutMap } from '@shared/shortcuts'
-import { eventToCombo, shortcutCapture } from '../shortcuts'
+import { eventToCombo, isModifierOnly, shortcutCapture } from '../shortcuts'
 import { fontStack } from './TerminalPane'
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
@@ -47,7 +47,11 @@ function ShortcutField({
         return
       }
       const combo = eventToCombo(e)
-      if (!combo) return // só modificador: continua esperando
+      if (!combo) {
+        // Só modificador: continua esperando a tecla. Outra tecla: avisa em vez de ignorar.
+        if (!isModifierOnly(e)) setHint('tecla não suportada')
+        return
+      }
       if (!isValidCombo(combo)) {
         setHint('use Ctrl ou Alt com uma tecla (ou F1–F12)')
         return

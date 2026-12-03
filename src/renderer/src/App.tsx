@@ -463,6 +463,7 @@ export function App(): React.JSX.Element {
     }
     if (ap) {
       action('claude', 'Nova sessão do Claude', () => sendRequest(ap.id, { type: 'claude' }), formatCombo(shortcuts.newClaude), 'terminal')
+      action('finalize', 'Finalizar sessão do Claude', () => sendRequest(ap.id, { type: 'finalize' }), undefined, 'encerrar registrar fechar')
       action('shell', 'Novo PowerShell', () => sendRequest(ap.id, { type: 'shell' }), undefined, 'terminal pwsh shell')
       action('panels', 'Mostrar/esconder Vault e Docker', () => sendRequest(ap.id, { type: 'togglePanels' }), undefined, 'painéis layout')
       action('review', 'Revisão do git', () => sendRequest(ap.id, { type: 'openReview' }), formatCombo(shortcuts.review), 'commit diff alterações')
@@ -559,6 +560,7 @@ export function App(): React.JSX.Element {
                   onImplement={(note) => setPromptNote({ note, projectId: p.id })}
                   shortcuts={shortcuts}
                   terminalFont={{ family: config.terminalFontFamily, size: config.terminalFontSize }}
+                  finalizeMessage={config.finalizeMessage}
                   onGitChange={(info) =>
                     setGitInfo((m) => {
                       if (!info) {

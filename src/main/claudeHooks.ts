@@ -44,7 +44,7 @@ export function isSessionId(v: unknown): v is string {
 }
 
 function publicState(t: Tracked): ClaudeSessionState {
-  return { sessionId: t.sessionId, state: t.state, ready: t.ready, hadPrompt: t.hadPrompt, notificationType: t.notificationType }
+  return { sessionId: t.sessionId, state: t.state, ready: t.ready, hadPrompt: t.hadPrompt, notificationType: t.notificationType, hooked: t.hooked }
 }
 
 function track(sessionId: string): Tracked {

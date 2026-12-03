@@ -21,6 +21,8 @@ interface Props {
   onCreated: (info: PtyCreated) => void
   onExit: (exitCode: number) => void
   onError: (message: string) => void
+  /** O usuário digitou no terminal (não conta texto colado pelo cockpit). */
+  onUserInput?: () => void
 }
 
 // Nerd Fonts instaladas entram como reserva para os glifos de prompts (oh-my-posh, starship).
@@ -59,7 +61,7 @@ function themeFor(accent: string): ITheme {
   }
 }
 
-export function TerminalPane({ projectId, kind, continueConversation, claudeSessionId, resume, commandId, visible, accent, fontFamily, fontSize, onCreated, onExit, onError }: Props): React.JSX.Element {
+export function TerminalPane({ projectId, kind, continueConversation, claudeSessionId, resume, commandId, visible, accent, fontFamily, fontSize, onCreated, onExit, onError, onUserInput }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -67,8 +69,8 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
   const kindRef = useRef(kind)
   kindRef.current = kind
   // Callbacks mais recentes, sem recriar o terminal.
-  const cbRef = useRef({ onCreated, onExit, onError })
-  cbRef.current = { onCreated, onExit, onError }
+  const cbRef = useRef({ onCreated, onExit, onError, onUserInput })
+  cbRef.current = { onCreated, onExit, onError, onUserInput }
 
   // Cria o terminal e o pty uma única vez por sessão.
   useEffect(() => {
@@ -147,6 +149,7 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
         )
         term.onData((data) => {
           if (ptyIdRef.current) window.cockpit.pty.write(ptyIdRef.current, data)
+          cbRef.current.onUserInput?.()
         })
         term.onResize(({ cols, rows }) => {
           if (ptyIdRef.current) window.cockpit.pty.resize(ptyIdRef.current, cols, rows)

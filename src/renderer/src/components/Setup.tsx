@@ -222,6 +222,19 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
       </div>
 
       <div className="field">
+        <span className="label">Mensagem de finalização</span>
+        <textarea
+          className="input"
+          rows={3}
+          value={finalizeMessage}
+          onChange={(e) => setFinalizeMessage(e.target.value)}
+          aria-label="Mensagem de finalização"
+          spellCheck={false}
+        />
+        <span className="field-hint">Enviada pelo botão "Finalizar sessão". Quando o Claude termina de responder, a aba fecha.</span>
+      </div>
+
+      <div className="field">
         <span className="label">Acento</span>
         <div className="accent-row" role="radiogroup" aria-label="Cor de acento">
           {ACCENTS.map((c) => (

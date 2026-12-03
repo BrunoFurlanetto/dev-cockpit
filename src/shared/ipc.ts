@@ -262,6 +262,8 @@ export interface ClaudeSessionState {
   ready: boolean
   hadPrompt: boolean
   notificationType: string | null
+  /** Algum hook já chegou desta sessão (sem hooks, só há a reserva por inatividade). */
+  hooked: boolean
 }
 
 export interface PromptHistoryEntry {

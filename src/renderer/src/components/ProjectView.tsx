@@ -25,7 +25,7 @@ import { VaultPanel } from './VaultPanel'
 import { TodoPanel } from './TodoPanel'
 import { PullRequestsPanel, type PrSendItem } from './PullRequestsPanel'
 import { ReviewView } from './ReviewView'
-import { finalizeReducer, FINALIZE_CLOSE_DELAY_MS, type FinalizeEvent, type FinalizePhase } from '../finalize'
+import { finalizeReducer, runFinalizeExit, FINALIZE_CLOSE_DELAY_MS, type FinalizeEvent, type FinalizePhase } from '../finalize'
 import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
 import { Toast } from './Toast'
 import type { ProjectRequest } from '../requests'
@@ -435,6 +435,18 @@ export function ProjectView(props: Props): React.JSX.Element {
     setSessions(next)
   }
 
+  /** Fecha a aba a partir de um timer: lê a lista atual (não a do render em que o timer nasceu). */
+  const closeSessionLater = (key: number): void => {
+    setSessions((list) => {
+      const idx = list.findIndex((x) => x.key === key)
+      if (idx < 0) return list
+      const next = list.filter((x) => x.key !== key)
+      const neighbor = next[Math.min(idx, next.length - 1)]
+      setCurrent((cur) => (cur === key ? (neighbor ? neighbor.key : null) : cur))
+      return next
+    })
+  }
+
   // ---------- Grafo do codebase ----------
 
   // Abrir o projeto cria o índice do CodeGraph na primeira vez (o main ignora se não houver CLI ou git).
@@ -534,9 +546,16 @@ export function ProjectView(props: Props): React.JSX.Element {
         } else if (!exitSent.current.has(s.key)) {
           exitSent.current.add(s.key)
           const ptyId = s.ptyId
-          window.cockpit.pty.write(ptyId, '/exit\r')
-          // Se o Claude não sair sozinho, encerra o processo; o exit fecha a aba.
-          setTimeout(() => window.cockpit.pty.kill(ptyId), FINALIZE_CLOSE_DELAY_MS)
+          const key = s.key
+          runFinalizeExit({
+            write: (d) => window.cockpit.pty.write(ptyId, d),
+            kill: () => window.cockpit.pty.kill(ptyId),
+            close: () => {
+              exitSent.current.delete(key)
+              closeSessionLater(key)
+            },
+            schedule: (fn, ms) => setTimeout(fn, ms)
+          })
         }
       }
     }

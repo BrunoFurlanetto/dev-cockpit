@@ -39,14 +39,50 @@ export function finalizeReducer(phase: FinalizePhase, ev: FinalizeEvent): Finali
   }
 }
 
-/**
- * Dados do xterm que são respostas automáticas, não digitação: relatório de foco
- * (DECSET 1004: ESC[I / ESC[O), posição do cursor (ESC[r;cR) e atributos do terminal (ESC[?…c / ESC[>…c).
- * Não devem cancelar a finalização.
- */
-// eslint-disable-next-line no-control-regex
-const REPORT = /^(?:\x1b\[(?:I|O|\d+;\d+R|[?>][\d;]*c))+$/
+const MODIFIERS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph'])
 
-export function isTerminalReport(data: string): boolean {
-  return REPORT.test(data)
+interface KeyLike {
+  key: string
+  ctrlKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+  metaKey: boolean
+}
+
+/**
+ * Tecla pressionada pelo usuário no terminal (o que cancela a finalização).
+ * Só teclas contam: o onData do xterm também traz respostas automáticas do terminal
+ * (DECRPM, protocolo de teclado, cores, mouse...) que não são digitação.
+ * Atalhos globais nem chegam aqui (o App para a propagação na captura).
+ */
+export function isUserKeystroke(e: KeyLike, hasSelection: boolean): boolean {
+  if (MODIFIERS.has(e.key)) return false
+  const k = e.key.toLowerCase()
+  // Copiar (Ctrl+C com seleção, Ctrl+Shift+C) não é digitar.
+  if (e.ctrlKey && !e.altKey && k === 'c' && (e.shiftKey || hasSelection)) return false
+  return true
+}
+
+/** Mesmo atraso do pasteAndSubmit: texto e Enter juntos o Claude Code trata como colagem e não envia. */
+const SUBMIT_DELAY_MS = 250
+
+export interface FinalizeExitDeps {
+  write: (data: string) => void
+  kill: () => void
+  close: () => void
+  schedule: (fn: () => void, ms: number) => void
+}
+
+/**
+ * Encerra a sessão finalizada: `/exit`, Enter separado e, depois do prazo, mata o pty
+ * e fecha a aba direto. Não espera o evento de saída: no Windows ele pode não chegar
+ * depois de um kill, e o shell segue vivo (-NoExit) mesmo com o Claude encerrado.
+ */
+export function runFinalizeExit(d: FinalizeExitDeps): void {
+  d.write('/exit')
+  d.schedule(() => d.write('\r'), SUBMIT_DELAY_MS)
+  d.schedule(() => {
+    d.kill()
+    d.close()
+  }, FINALIZE_CLOSE_DELAY_MS)
 }

@@ -36,8 +36,38 @@ test('constantes do spec', () => {
   )
 })
 
-test('isTerminalReport: relatórios automáticos do xterm não contam como digitação', async () => {
-  const { isTerminalReport } = await import('../src/renderer/src/finalize')
-  for (const r of ['\x1b[I', '\x1b[O', '\x1b[12;40R', '\x1b[?1;2c', '\x1b[>0;276;0c', '\x1b[I\x1b[O']) expect(isTerminalReport(r)).toBe(true)
-  for (const r of ['a', '\r', '\x1b[A', '\x03', 'ls\r', '\x1b']) expect(isTerminalReport(r)).toBe(false)
+const key = (k: string, mods: Partial<{ ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => ({
+  key: k,
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+  metaKey: false,
+  ...mods
+})
+
+test('isUserKeystroke: tecla de verdade cancela; modificador sozinho e copiar seleção não', async () => {
+  const { isUserKeystroke } = await import('../src/renderer/src/finalize')
+  expect(isUserKeystroke(key('a'), false)).toBe(true)
+  expect(isUserKeystroke(key('Enter', { shiftKey: true }), false)).toBe(true)
+  expect(isUserKeystroke(key('c', { ctrlKey: true }), false)).toBe(true) // Ctrl+C sem seleção interrompe o Claude
+  expect(isUserKeystroke(key('v', { ctrlKey: true }), false)).toBe(true)
+  for (const m of ['Control', 'Shift', 'Alt', 'Meta', 'AltGraph']) expect(isUserKeystroke(key(m), false)).toBe(false)
+  expect(isUserKeystroke(key('c', { ctrlKey: true }), true)).toBe(false) // copiar
+  expect(isUserKeystroke(key('C', { ctrlKey: true, shiftKey: true }), false)).toBe(false) // Ctrl+Shift+C copia
+})
+
+test('runFinalizeExit: /exit e Enter separados; depois do prazo encerra e fecha sem esperar o evento de saída', async () => {
+  const { runFinalizeExit, FINALIZE_CLOSE_DELAY_MS: close } = await import('../src/renderer/src/finalize')
+  const log: string[] = []
+  const timers: { ms: number; fn: () => void }[] = []
+  runFinalizeExit({
+    write: (d) => log.push(`write:${JSON.stringify(d)}`),
+    kill: () => log.push('kill'),
+    close: () => log.push('close'),
+    schedule: (fn, ms) => timers.push({ fn, ms })
+  })
+  expect(log).toEqual(['write:"/exit"']) // sem "\r" junto: o Claude trataria como colagem
+  timers.sort((a, b) => a.ms - b.ms).forEach((t) => t.fn())
+  expect(timers.map((t) => t.ms)).toEqual([250, close])
+  expect(log).toEqual(['write:"/exit"', 'write:' + JSON.stringify(String.fromCharCode(13)), 'kill', 'close'])
 })

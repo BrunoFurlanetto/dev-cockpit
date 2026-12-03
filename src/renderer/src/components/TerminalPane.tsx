@@ -5,7 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { SearchAddon } from '@xterm/addon-search'
 import type { CommandId, PtyCreated, SessionKind } from '@shared/ipc'
 import { attachSession, ensureTerminalBus } from '../terminalBus'
-import { isTerminalReport } from '../finalize'
+import { isUserKeystroke } from '../finalize'
 
 interface Props {
   projectId: string
@@ -93,6 +93,13 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
     term.loadAddon(new WebLinksAddon((_e, uri) => window.cockpit.shell.openExternal(uri)))
     term.loadAddon(new SearchAddon())
     term.open(host)
+    // Digitação real do usuário (cancela a finalização): teclas e colar, nunca respostas automáticas do terminal.
+    const onHostKey = (e: KeyboardEvent): void => {
+      if (isUserKeystroke(e, term.hasSelection())) cbRef.current.onUserInput?.()
+    }
+    const onHostPaste = (): void => cbRef.current.onUserInput?.()
+    host.addEventListener('keydown', onHostKey)
+    host.addEventListener('paste', onHostPaste)
     termRef.current = term
     fitRef.current = fit
 
@@ -150,7 +157,6 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
         )
         term.onData((data) => {
           if (ptyIdRef.current) window.cockpit.pty.write(ptyIdRef.current, data)
-          if (!isTerminalReport(data)) cbRef.current.onUserInput?.()
         })
         term.onResize(({ cols, rows }) => {
           if (ptyIdRef.current) window.cockpit.pty.resize(ptyIdRef.current, cols, rows)
@@ -172,6 +178,8 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
     return () => {
       disposed = true
       ro.disconnect()
+      host.removeEventListener('keydown', onHostKey)
+      host.removeEventListener('paste', onHostPaste)
       detach?.()
       if (ptyIdRef.current) window.cockpit.pty.kill(ptyIdRef.current)
       ptyIdRef.current = null

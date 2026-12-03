@@ -14,9 +14,9 @@ export function mcpConfigJson(command: string, prefixArgs: string[] = []): strin
   return JSON.stringify({ mcpServers: { codegraph: { command, args: [...prefixArgs, 'serve', '--mcp'] } } }, null, 2)
 }
 
-/** Caminho entre aspas simples para a linha de comando do PowerShell. */
+/** Caminho entre aspas simples para a linha de comando do PowerShell (que também trata ‘ ’ ‚ ‛ como apóstrofo). */
 export function psQuote(path: string): string {
-  return `'${path.replace(/'/g, "''")}'`
+  return `'${path.replace(/['‘-‛]/g, '$&$&')}'`
 }
 
 /** Marcador gravado pelo cockpit dentro de `.codegraph/` depois de uma indexação que terminou com sucesso. */

@@ -42,7 +42,7 @@ import {
   graphArgs,
   stopClaudeHooks
 } from './claudeHooks'
-import { ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
+import { codegraphAvailable, ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
 import { applyAgents, scanAgents, undoAgents } from './agentTools'
 import { listPullRequests, pullRequestDetail, setGithubToken } from './github'
 import { obsidianStatus, openObsidian, openObsidianAtStartup, waitObsidianReady } from './obsidian'
@@ -244,6 +244,8 @@ function registerIpc(): void {
     let title: string
     let claudeId: string | null = null
     if (kind === 'claude') {
+      // A primeira sessão do boot não nasce sem grafo por causa da checagem em andamento.
+      await codegraphAvailable().catch(() => false)
       if (isSessionId(opts.claudeSessionId)) {
         claudeId = opts.claudeSessionId
         command = cfg.claudeCommand + claudeArgs(claudeId, Boolean(opts.resume), cwd)
@@ -414,7 +416,12 @@ function registerIpc(): void {
   // To-do por projeto.
   // Grafo: o renderer manda só o id; a pasta vem da configuração (nunca um caminho arbitrário).
   const graphCwd = (id: unknown): string | null => (typeof id === 'string' ? resolveProjectPath(getConfig().projectsDir, id) : null)
-  ipcMain.handle(IPC.graphStatus, (_e, id: unknown) => (typeof id === 'string' ? graphStatus(id) : null))
+  ipcMain.handle(IPC.graphStatus, async (_e, id: unknown) => {
+    if (typeof id !== 'string') return null
+    // Durante a checagem do boot, não mostrar "não instalado" por engano.
+    await codegraphAvailable().catch(() => false)
+    return graphStatus(id)
+  })
   ipcMain.handle(IPC.graphEnsure, (_e, id: unknown) => {
     const cwd = graphCwd(id)
     return cwd ? ensureIndex(id as string, cwd) : null
@@ -487,7 +494,7 @@ if (!gotLock) {
     await startClaudeHooks((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.claudeState, s)
     }).catch(() => undefined)
-    // Também antes da janela: a configuração MCP do grafo entra no comando das sessões.
+    // Só grava o JSON MCP do grafo; a checagem do CLI segue em segundo plano.
     await initCodegraph((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.graphChanged, s)
     }).catch(() => undefined)

@@ -19,8 +19,9 @@ test('mcpConfigJson', () => {
   })
 })
 
-test('psQuote escapa apóstrofo e mantém espaços', () => {
-  expect(psQuote("C:\Users\O'Neil\App Data\m.json")).toBe("'C:\Users\O''Neil\App Data\m.json'")
+test('psQuote dobra apóstrofo e aspas tipográficas, mantém barras e espaços', () => {
+  expect(psQuote(String.raw`C:\Users\O'Neil\App Data\m.json`)).toBe(String.raw`'C:\Users\O''Neil\App Data\m.json'`)
+  expect(psQuote(String.raw`C:\Users\D‘Ávila’s\‚x‛\m.json`)).toBe(String.raw`'C:\Users\D‘‘Ávila’’s\‚‚x‛‛\m.json'`)
 })
 
 test('claudeArgs injeta --mcp-config só com índice pronto, nunca strict', async () => {

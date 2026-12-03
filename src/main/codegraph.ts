@@ -18,6 +18,8 @@ const VERSION_TIMEOUT_MS = 10_000
 const INDEX_TIMEOUT_MS = 15 * 60_000
 
 let available: boolean | null = null
+/** Checagem `--version` em andamento (compartilhada: boot, status e sessões esperam a mesma). */
+let checking: Promise<boolean> | null = null
 let mcpPath = ''
 const statuses = new Map<string, GraphStatus>()
 const indexing = new Set<string>()
@@ -70,14 +72,18 @@ export async function initCodegraph(onChange: (s: GraphStatus) => void): Promise
   mcpPath = join(app.getPath('userData'), 'cockpit-mcp.json')
   const json = process.platform === 'win32' ? mcpConfigJson('cmd', ['/c', 'codegraph']) : mcpConfigJson('codegraph')
   await fs.writeFile(mcpPath, json, 'utf8')
-  await codegraphAvailable(true)
+  // Sem await: a janela não espera o `codegraph --version` (até 10 s).
+  void codegraphAvailable(true)
 }
 
-export async function codegraphAvailable(refresh = false): Promise<boolean> {
-  if (available !== null && !refresh) return available
-  const r = await run(['--version'], app.getPath('userData'), VERSION_TIMEOUT_MS)
-  available = r.code === 0
-  return available
+export function codegraphAvailable(refresh = false): Promise<boolean> {
+  if (checking) return checking
+  if (available !== null && !refresh) return Promise.resolve(available)
+  checking = run(['--version'], app.getPath('userData'), VERSION_TIMEOUT_MS)
+    .then((r) => (available = r.code === 0))
+    .catch(() => (available = false))
+    .finally(() => (checking = null))
+  return checking
 }
 
 /** Caminho do JSON MCP se o CLI existe e o projeto tem índice pronto; senão null (sessão abre sem grafo). */

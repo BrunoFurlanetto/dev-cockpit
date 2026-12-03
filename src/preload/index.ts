@@ -128,6 +128,11 @@ const api: CockpitApi = {
     apply: (id, paths) => ipcRenderer.invoke(IPC.agentsApply, id, paths),
     undo: () => ipcRenderer.invoke(IPC.agentsUndo)
   },
+  prs: {
+    list: (id) => ipcRenderer.invoke(IPC.prList, id),
+    detail: (id, n) => ipcRenderer.invoke(IPC.prDetail, id, n),
+    setToken: (t) => ipcRenderer.invoke(IPC.githubSetToken, t)
+  },
   browser: {
     open: (url) => ipcRenderer.send(IPC.browserOpen, url),
     extensions: () => ipcRenderer.invoke(IPC.browserExtensions),

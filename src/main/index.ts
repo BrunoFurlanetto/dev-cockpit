@@ -44,6 +44,7 @@ import {
 } from './claudeHooks'
 import { ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
 import { applyAgents, scanAgents, undoAgents } from './agentTools'
+import { listPullRequests, pullRequestDetail, setGithubToken } from './github'
 import {
   activate as browserActivate,
   back as browserBack,
@@ -426,6 +427,16 @@ function registerIpc(): void {
     applyAgents(graphCwd(id), Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : [])
   )
   ipcMain.handle(IPC.agentsUndo, () => undoAgents())
+  const noProject = { ok: false, error: { kind: 'no-remote', message: 'Projeto inválido' } } as const
+  ipcMain.handle(IPC.prList, (_e, id: unknown) => {
+    const cwd = graphCwd(id)
+    return cwd ? listPullRequests(cwd) : noProject
+  })
+  ipcMain.handle(IPC.prDetail, (_e, id: unknown, n: unknown) => {
+    const cwd = graphCwd(id)
+    return cwd && Number.isInteger(n) ? pullRequestDetail(cwd, n as number) : noProject
+  })
+  ipcMain.handle(IPC.githubSetToken, (_e, t: unknown) => setGithubToken(typeof t === 'string' && t.trim() ? t : null))
   ipcMain.handle(IPC.todosGet, (_e, id: unknown) => getTodos(id))
   ipcMain.handle(IPC.todosSet, (_e, id: unknown, items: unknown) => saveTodos(id, items))
   ipcMain.handle(IPC.todosCounts, () => todoCounts())

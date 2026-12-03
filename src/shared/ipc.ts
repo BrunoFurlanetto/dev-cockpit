@@ -470,7 +470,10 @@ export const IPC = {
   graphReindex: 'graph:reindex',
   agentsScan: 'agents:scan',
   agentsApply: 'agents:apply',
-  agentsUndo: 'agents:undo'
+  agentsUndo: 'agents:undo',
+  prList: 'pr:list',
+  prDetail: 'pr:detail',
+  githubSetToken: 'github:set-token'
 } as const
 
 // ---------- 1.2.0: grafo do codebase (CodeGraph) ----------
@@ -496,6 +499,60 @@ export interface AgentToolsItem {
   scope: 'user' | 'project'
   patch: Extract<ToolsPatch, { kind: 'patch' | 'manual' }>
 }
+
+// ---------- 1.2.0: PRs abertos (só leitura) ----------
+
+export interface PullRequestSummary {
+  number: number
+  title: string
+  author: string
+  headRef: string
+  baseRef: string
+  isDraft: boolean
+  /** Comentários gerais + threads inline. */
+  commentCount: number
+  url: string
+  updatedAt: string
+}
+
+export interface PrComment {
+  id: string
+  author: string
+  body: string
+  createdAt: string
+  url: string
+}
+
+export interface PrReview {
+  id: string
+  author: string
+  state: string
+  body: string
+  createdAt: string
+  url: string
+}
+
+export interface PrReviewThread {
+  id: string
+  path: string
+  line: number | null
+  isResolved: boolean
+  isOutdated: boolean
+  diffHunk: string
+  comments: PrComment[]
+}
+
+export interface PullRequestDetail extends PullRequestSummary {
+  comments: PrComment[]
+  reviews: PrReview[]
+  threads: PrReviewThread[]
+  /** Há mais itens no GitHub do que os buscados. */
+  truncated: boolean
+}
+
+export type PrErrorKind = 'auth' | 'forbidden' | 'rate-limit' | 'graphql' | 'network' | 'no-remote' | 'no-token'
+
+export type PrResult<T> = { ok: true; data: T } | { ok: false; error: { kind: PrErrorKind; message: string; resetAt?: string } }
 
 export interface CockpitApi {
   config: {
@@ -610,6 +667,12 @@ export interface CockpitApi {
     apply(projectId: string | null, paths: string[]): Promise<{ applied: number; skipped: string[] }>
     /** Restaura os arquivos da última liberação. */
     undo(): Promise<{ restored: number }>
+  }
+  prs: {
+    list(projectId: string): Promise<PrResult<PullRequestSummary[]>>
+    detail(projectId: string, number: number): Promise<PrResult<PullRequestDetail>>
+    /** Token manual (fallback), cifrado no main; null apaga. */
+    setToken(token: string | null): Promise<boolean>
   }
   browser: {
     /** Abre (ou foca) a janela do navegador; com URL, abre numa aba nova. */

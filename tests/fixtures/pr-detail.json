@@ -1,0 +1,49 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "number": 42,
+        "title": "Ajusta layout",
+        "url": "https://github.com/a/b/pull/42",
+        "isDraft": false,
+        "updatedAt": "2026-12-01T10:00:00Z",
+        "headRefName": "feature/x",
+        "baseRefName": "main",
+        "author": { "login": "pedro" },
+        "comments": {
+          "totalCount": 1,
+          "pageInfo": { "hasNextPage": false },
+          "nodes": [
+            { "id": "C1", "author": { "login": "pedro" }, "body": "Geral: revisar nomes", "createdAt": "2026-12-01T09:00:00Z", "url": "https://github.com/a/b/pull/42#issuecomment-1" }
+          ]
+        },
+        "reviews": {
+          "pageInfo": { "hasNextPage": false },
+          "nodes": [
+            { "id": "R1", "author": { "login": "pedro" }, "state": "CHANGES_REQUESTED", "body": "Precisa de ajustes", "createdAt": "2026-12-01T09:30:00Z", "url": "https://github.com/a/b/pull/42#pullrequestreview-1" }
+          ]
+        },
+        "reviewThreads": {
+          "pageInfo": { "hasNextPage": false },
+          "nodes": [
+            {
+              "id": "T1",
+              "path": "src/main/time.ts",
+              "line": null,
+              "originalLine": 88,
+              "isResolved": false,
+              "isOutdated": true,
+              "comments": {
+                "pageInfo": { "hasNextPage": false },
+                "nodes": [
+                  { "id": "TC1", "author": { "login": "pedro" }, "body": "aqui o timer não pausa no blur", "createdAt": "2026-12-01T09:31:00Z", "url": "https://github.com/a/b/pull/42#discussion_r1", "diffHunk": "@@ -80,6 +80,9 @@\n const x = 1" },
+                  { "id": "TC2", "author": null, "body": "vou ver", "createdAt": "2026-12-01T09:40:00Z", "url": "https://github.com/a/b/pull/42#discussion_r2", "diffHunk": "@@ -80,6 +80,9 @@\n const x = 1" }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

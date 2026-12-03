@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AppConfig, ExtensionStatus } from '@shared/ipc'
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatCombo, isValidCombo, type ShortcutAction, type ShortcutMap } from '@shared/shortcuts'
 import { eventToCombo, isModifierOnly, shortcutCapture } from '../shortcuts'
+import { DEFAULT_FINALIZE_MESSAGE } from '@shared/finalize'
 import { fontStack } from './TerminalPane'
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
@@ -103,6 +104,7 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
   const [fontFamily, setFontFamily] = useState(initial?.terminalFontFamily ?? '')
   const [fontSize, setFontSize] = useState(initial?.terminalFontSize ?? 13)
   const [shortcuts, setShortcuts] = useState<ShortcutMap>(initial?.shortcuts ?? DEFAULT_SHORTCUTS)
+  const [finalizeMessage, setFinalizeMessage] = useState(initial?.finalizeMessage ?? DEFAULT_FINALIZE_MESSAGE)
   const [extStatus, setExtStatus] = useState<ExtensionStatus[]>([])
   const [cdpNow, setCdpNow] = useState<{ enabled: boolean; port: number } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -158,6 +160,7 @@ export function Setup({ initial, onSaved, onCancel }: Props): React.JSX.Element 
         extensions,
         terminalFontFamily: fontFamily,
         terminalFontSize: fontSize,
+        finalizeMessage,
         shortcuts
       })
       onSaved(cfg)

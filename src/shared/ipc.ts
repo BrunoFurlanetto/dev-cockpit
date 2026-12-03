@@ -17,6 +17,8 @@ export interface AppConfig {
   terminalFontFamily: string
   terminalFontSize: number
   shortcuts: ShortcutMap
+  /** Texto enviado pelo botão "Finalizar sessão". */
+  finalizeMessage: string
 }
 
 export interface ProjectInfo {

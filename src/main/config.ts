@@ -1,6 +1,7 @@
 import Store from 'electron-store'
 import type { AppConfig } from '@shared/ipc'
 import { DEFAULT_SHORTCUTS, sanitizeShortcuts } from '@shared/shortcuts'
+import { DEFAULT_FINALIZE_MESSAGE } from '@shared/finalize'
 
 const DEFAULTS: AppConfig = {
   projectsDir: '',
@@ -13,7 +14,8 @@ const DEFAULTS: AppConfig = {
   extensions: [],
   terminalFontFamily: '',
   terminalFontSize: 13,
-  shortcuts: DEFAULT_SHORTCUTS
+  shortcuts: DEFAULT_SHORTCUTS,
+  finalizeMessage: DEFAULT_FINALIZE_MESSAGE
 }
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
@@ -50,7 +52,8 @@ export function setConfig(input: AppConfig): AppConfig {
     // Nome de fonte: letras, números, espaço e hífen (vai para CSS/xterm).
     terminalFontFamily: String(input.terminalFontFamily ?? '').trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 60),
     terminalFontSize: Math.min(20, Math.max(10, Math.round(Number(input.terminalFontSize) || DEFAULTS.terminalFontSize))),
-    shortcuts: sanitizeShortcuts(input.shortcuts)
+    shortcuts: sanitizeShortcuts(input.shortcuts),
+    finalizeMessage: String(input.finalizeMessage ?? '').trim().slice(0, 4000) || DEFAULTS.finalizeMessage
   }
   store().set('config', next)
   return next

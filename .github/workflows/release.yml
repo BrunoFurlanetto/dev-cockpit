@@ -5,7 +5,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: [package.json]
+    paths: [package.json, .github/workflows/release.yml]
   workflow_dispatch:
 
 permissions:
@@ -48,7 +48,10 @@ jobs:
 
       - name: Instalar dependências
         if: steps.version.outputs.skip == 'false'
-        run: npm ci
+        # O pacote electron não baixa mais o binário no install; o electron-builder precisa de node_modules/electron/dist.
+        run: |
+          npm ci
+          node node_modules/electron/install.js
 
       - name: Testes e typecheck
         if: steps.version.outputs.skip == 'false'

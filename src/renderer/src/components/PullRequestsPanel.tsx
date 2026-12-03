@@ -3,6 +3,7 @@ import type { PrComment, PrResult, PrReview, PrReviewThread, ProjectInfo, PullRe
 import { relativeTime } from '../format'
 import { DiffView } from './DiffView'
 import { Markdown } from './Markdown'
+import { pruneSelection } from '../prSelection'
 
 /**
  * PRs abertos do projeto, só leitura (spec 1.2.0, Parte 2).
@@ -16,8 +17,8 @@ interface Props {
   project: ProjectInfo
   visible: boolean
   onSendToClaude: (pr: PullRequestDetail, items: PrSendItem[]) => void
-  /** Número de PRs abertos depois de cada consulta (badge da barra lateral). */
-  onCount: (n: number) => void
+  /** Número de PRs abertos depois de cada consulta (badge da barra lateral); null em erro (badge some). */
+  onCount: (n: number | null) => void
   onBack: () => void
 }
 
@@ -127,6 +128,7 @@ export function PullRequestsPanel({ project, visible, onSendToClaude, onCount, o
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<'geral' | 'inline'>('geral')
   const [checked, setChecked] = useState<Set<string>>(new Set())
+  const [hasMore, setHasMore] = useState(false)
   const [openResolved, setOpenResolved] = useState<Set<string>>(new Set())
   const seq = useRef(0)
   const selectedRef = useRef(selected)
@@ -139,6 +141,9 @@ export function PullRequestsPanel({ project, visible, onSendToClaude, onCount, o
       if (r.ok) {
         setDetail(r.data)
         setDetailError(null)
+        // Itens que sumiram no GitHub não contam mais em "N selecionados".
+        const ids = [...r.data.comments.map((c) => c.id), ...r.data.reviews.map((x) => x.id), ...r.data.threads.map((t) => t.id)]
+        setChecked((prev) => pruneSelection(prev, ids))
       } else {
         setDetail(null)
         setDetailError(r.error)
@@ -156,13 +161,16 @@ export function PullRequestsPanel({ project, visible, onSendToClaude, onCount, o
       if (!r.ok) {
         setList(null)
         setListError(r.error)
+        onCount(null)
         return
       }
-      setList(r.data)
+      const items = r.data.items
+      setList(items)
+      setHasMore(r.data.hasMore)
       setListError(null)
-      onCount(r.data.length)
-      const keep = selectedRef.current !== null && r.data.some((p) => p.number === selectedRef.current)
-      const n = keep ? selectedRef.current : (r.data[0]?.number ?? null)
+      onCount(items.length)
+      const keep = selectedRef.current !== null && items.some((p) => p.number === selectedRef.current)
+      const n = keep ? selectedRef.current : (items[0]?.number ?? null)
       if (n !== selectedRef.current) {
         setSelected(n)
         selectedRef.current = n
@@ -302,6 +310,7 @@ export function PullRequestsPanel({ project, visible, onSendToClaude, onCount, o
                 </button>
               ))
             )}
+            {list !== null && hasMore && <div className="pr-truncated">Há mais PRs abertos no GitHub do que os 50 mostrados.</div>}
           </div>
         </aside>
 

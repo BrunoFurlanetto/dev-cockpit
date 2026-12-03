@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
-import type { PrResult, PullRequestDetail, PullRequestSummary } from '@shared/ipc'
+import type { PrResult, PullRequestDetail, PullRequestList } from '@shared/ipc'
 import { GithubError, withTokenFallback, normalizePrDetail, normalizePrList, parseCredentialOutput, parseGithubRemote, PR_DETAIL_QUERY, PR_LIST_QUERY } from './githubCore'
 
 /**
@@ -104,7 +104,7 @@ async function withRepo<T>(cwd: string, fn: (token: string, owner: string, repo:
   }
 }
 
-export function listPullRequests(cwd: string): Promise<PrResult<PullRequestSummary[]>> {
+export function listPullRequests(cwd: string): Promise<PrResult<PullRequestList>> {
   return withRepo(cwd, async (token, owner, repo) => normalizePrList(await graphql(token, PR_LIST_QUERY, { owner, repo })))
 }
 

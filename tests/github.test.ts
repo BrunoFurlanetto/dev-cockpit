@@ -41,7 +41,14 @@ test('normalizePrList', () => {
       }
     }
   })
-  expect(list).toEqual([{ number: 7, title: 'T', url: 'u', isDraft: true, updatedAt: 'd', headRef: 'h', baseRef: 'main', author: 'z', commentCount: 5 }])
+  expect(list.items).toEqual([{ number: 7, title: 'T', url: 'u', isDraft: true, updatedAt: 'd', headRef: 'h', baseRef: 'main', author: 'z', commentCount: 5 }])
+  expect(list.hasMore).toBe(false)
+})
+
+test('normalizePrList: hasNextPage vira hasMore', () => {
+  const base = (has: boolean) => ({ data: { repository: { pullRequests: { pageInfo: { hasNextPage: has }, nodes: [] } } } })
+  expect(normalizePrList(base(true)).hasMore).toBe(true)
+  expect(normalizePrList(base(false))).toEqual({ items: [], hasMore: false })
 })
 
 test('data parcial + errors vira GithubError, não lista vazia', () => {

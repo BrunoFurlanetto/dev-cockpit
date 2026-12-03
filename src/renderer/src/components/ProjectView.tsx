@@ -153,7 +153,7 @@ export function ProjectView(props: Props): React.JSX.Element {
   useEffect(() => {
     let cancelled = false
     void window.cockpit.prs.list(project.id).then((r) => {
-      if (!cancelled) setPrCount(r.ok ? r.data.length : null)
+      if (!cancelled) setPrCount(r.ok ? r.data.items.length : null)
     })
     return () => {
       cancelled = true

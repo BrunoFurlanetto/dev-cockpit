@@ -521,6 +521,12 @@ export interface PullRequestSummary {
   updatedAt: string
 }
 
+/** Lista de PRs abertos (até 50) e se o GitHub tem mais. */
+export interface PullRequestList {
+  items: PullRequestSummary[]
+  hasMore: boolean
+}
+
 export interface PrComment {
   id: string
   author: string
@@ -684,7 +690,7 @@ export interface CockpitApi {
     undo(): Promise<{ restored: number }>
   }
   prs: {
-    list(projectId: string): Promise<PrResult<PullRequestSummary[]>>
+    list(projectId: string): Promise<PrResult<PullRequestList>>
     detail(projectId: string, number: number): Promise<PrResult<PullRequestDetail>>
     /** Token manual (fallback), cifrado no main; null apaga. */
     setToken(token: string | null): Promise<boolean>

@@ -14,12 +14,14 @@ import type {
   VaultNote,
   VaultSummary,
   ClaudeSessionState,
-  GraphStatus
+  GraphStatus,
+  PullRequestDetail
 } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
 import { Setup, type Section } from './components/Setup'
 import { Home } from './components/Home'
 import { ProjectView, type ClaudeTab } from './components/ProjectView'
+import type { PrSendItem } from './components/PullRequestsPanel'
 import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './components/PromptDialog'
 import { Toast } from './components/Toast'
 import { Palette, type PaletteItem } from './components/Palette'
@@ -124,6 +126,8 @@ export function App(): React.JSX.Element {
   const [claudeStates, setClaudeStates] = useState<Record<string, ClaudeSessionState>>({})
   const [claudeTabs, setClaudeTabs] = useState<Record<string, ClaudeTab[]>>({})
   const [promptNote, setPromptNote] = useState<{ note: VaultNote; projectId: string } | null>(null)
+  // Comentários de PR a caminho do Claude (modal na Task 9).
+  const [, setPromptPr] = useState<{ pr: PullRequestDetail; items: PrSendItem[]; projectId: string } | null>(null)
   const [gitInfo, setGitInfo] = useState<Record<string, { branch: string | null; changed: number }>>({})
 
   useEffect(() => {
@@ -622,6 +626,7 @@ export function App(): React.JSX.Element {
                   claudeStates={claudeStates}
                   onClaudeTabs={(tabs) => setClaudeTabs((m) => ({ ...m, [p.id]: tabs }))}
                   onImplement={(note) => setPromptNote({ note, projectId: p.id })}
+                  onSendPr={(pr, items) => setPromptPr({ pr, items, projectId: p.id })}
                   shortcuts={shortcuts}
                   terminalFont={{ family: config.terminalFontFamily, size: config.terminalFontSize }}
                   finalizeMessage={config.finalizeMessage}

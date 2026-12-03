@@ -14,14 +14,16 @@ import {
   type ClaudeSessionState,
   type ClaudeState,
   type GitStatus,
-  type TestResult
+  type TestResult,
+  type PullRequestDetail
 } from '@shared/ipc'
-import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon } from './Icons'
+import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon, PrIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
 import { CommandStrip, type CommandState } from './CommandStrip'
 import { VaultPanel } from './VaultPanel'
 import { TodoPanel } from './TodoPanel'
+import { PullRequestsPanel, type PrSendItem } from './PullRequestsPanel'
 import { ReviewView } from './ReviewView'
 import { finalizeReducer, FINALIZE_CLOSE_DELAY_MS, type FinalizeEvent, type FinalizePhase } from '../finalize'
 import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
@@ -86,6 +88,8 @@ interface Props {
   /** Sessões do Claude desta aba de projeto (para o modal de prompt e os avisos). */
   onClaudeTabs: (tabs: ClaudeTab[]) => void
   onImplement: (note: VaultNote) => void
+  /** Comentários de PR marcados para o Claude (abre o modal de prompt). */
+  onSendPr: (pr: PullRequestDetail, items: PrSendItem[]) => void
   /** Branch e nº de arquivos alterados (rodapé). */
   onGitChange: (info: { branch: string | null; changed: number } | null) => void
   shortcuts: ShortcutMap
@@ -131,12 +135,24 @@ export function ProjectView(props: Props): React.JSX.Element {
     claudeStates,
     onClaudeTabs,
     onImplement,
+    onSendPr,
     onGitChange,
     shortcuts,
     terminalFont,
     finalizeMessage
   } = props
-  const [viewMode, setViewMode] = useState<'workspace' | 'review'>('workspace')
+  const [viewMode, setViewMode] = useState<'workspace' | 'review' | 'prs'>('workspace')
+  // Badge de PRs: uma consulta leve da lista ao abrir o projeto; depois segue o painel.
+  const [prCount, setPrCount] = useState<number | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void window.cockpit.prs.list(project.id).then((r) => {
+      if (!cancelled) setPrCount(r.ok ? r.data.length : null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [project.id])
   const [vaultRequest, setVaultRequest] = useState<{ path: string; nonce: number } | undefined>(undefined)
   const nextKey = useRef(1)
 
@@ -737,6 +753,15 @@ export function ProjectView(props: Props): React.JSX.Element {
             <span className="side-badge">{gitStatus.files.length > 99 ? '99+' : gitStatus.files.length}</span>
           )}
         </button>
+        <button
+          className={`side-btn git-btn ${viewMode === 'prs' ? 'active' : ''}`}
+          aria-label="PRs abertos"
+          title="PRs abertos"
+          onClick={() => setViewMode((m) => (m === 'prs' ? 'workspace' : 'prs'))}
+        >
+          <PrIcon />
+          {prCount ? <span className="side-badge">{prCount > 99 ? '99+' : prCount}</span> : null}
+        </button>
       </aside>
 
       {viewMode === 'review' && (
@@ -750,8 +775,17 @@ export function ProjectView(props: Props): React.JSX.Element {
           onBack={() => setViewMode('workspace')}
         />
       )}
-      {/* Fica montada (escondida) durante a revisão para manter os terminais vivos. */}
-      <div className={`workspace ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode === 'review'}>
+      {viewMode === 'prs' && (
+        <PullRequestsPanel
+          project={project}
+          visible={active}
+          onCount={setPrCount}
+          onBack={() => setViewMode('workspace')}
+          onSendToClaude={(pr, items) => onSendPr(pr, items)}
+        />
+      )}
+      {/* Fica montada (escondida) durante a revisão e os PRs para manter os terminais vivos. */}
+      <div className={`workspace ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode !== 'workspace'}>
         <section className="panel terminal-panel">
           <div className="panel-header">
             <span className="label">Terminal</span>

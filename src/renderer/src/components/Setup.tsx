@@ -7,13 +7,14 @@ import { fontStack } from './TerminalPane'
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
 
-export type Section = 'geral' | 'terminal' | 'atalhos' | 'navegador' | 'notificacoes' | 'grafo'
+export type Section = 'geral' | 'terminal' | 'atalhos' | 'navegador' | 'notificacoes' | 'grafo' | 'github'
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'geral', label: 'Geral' },
   { id: 'terminal', label: 'Terminal' },
   { id: 'atalhos', label: 'Atalhos' },
   { id: 'navegador', label: 'Navegador' },
   { id: 'grafo', label: 'Grafo' },
+  { id: 'github', label: 'GitHub' },
   { id: 'notificacoes', label: 'Notificações' }
 ]
 
@@ -162,6 +163,51 @@ function ShortcutField({
           padrão
         </button>
       )}
+    </div>
+  )
+}
+
+/** Token manual do GitHub: salvo/apagado na hora, fora do "Salvar" das configurações. */
+function GithubToken(): React.JSX.Element {
+  const [token, setToken] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  return (
+    <div className="field">
+      <span className="label">Token manual (opcional)</span>
+      <div className="pr-token-row">
+        <input
+          className="input"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="ghp_… (nunca é exibido de volta)"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+        />
+        <button
+          type="button"
+          className="btn"
+          disabled={!token.trim()}
+          onClick={async () => {
+            const ok = await window.cockpit.prs.setToken(token.trim())
+            setToken('')
+            setMsg(ok ? { ok: true, text: 'Token salvo.' } : { ok: false, text: 'Não foi possível cifrar o token neste sistema.' })
+          }}
+        >
+          salvar token
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={async () => {
+            await window.cockpit.prs.setToken(null)
+            setMsg({ ok: true, text: 'Token manual removido.' })
+          }}
+        >
+          remover
+        </button>
+      </div>
+      {msg && <span className={`field-hint ${msg.ok ? '' : 'pr-error'}`}>{msg.text}</span>}
     </div>
   )
 }
@@ -485,7 +531,17 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
     </>
   )
 
-  const content: Record<Section, React.JSX.Element> = { geral, terminal, atalhos, navegador, notificacoes, grafo }
+  const github = (
+    <>
+      <span className="field-hint">
+        O painel de PRs usa o login do GitHub que o git já tem (Git Credential Manager). Se não houver, informe aqui um token de acesso pessoal com leitura dos
+        repositórios. O token é cifrado pelo sistema e só o processo principal do cockpit o lê.
+      </span>
+      <GithubToken />
+    </>
+  )
+
+  const content: Record<Section, React.JSX.Element> = { geral, terminal, atalhos, navegador, notificacoes, grafo, github }
 
   return (
     <div className="setup">

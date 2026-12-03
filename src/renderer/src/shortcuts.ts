@@ -18,7 +18,25 @@ const CODE_KEYS: Record<string, string> = {
   Tab: 'Tab',
   Space: 'Space',
   Enter: 'Enter',
-  NumpadEnter: 'Enter'
+  NumpadEnter: 'Enter',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  Insert: 'Insert',
+  Delete: 'Delete',
+  Backspace: 'Backspace'
+}
+
+const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph'])
+
+/** Tecla pressionada é só um modificador (a captura continua esperando a tecla). */
+export function isModifierOnly(e: KeyboardEvent): boolean {
+  return MODIFIER_KEYS.has(e.key)
 }
 
 /** Tecla física → nome usado nas combinações (independe do layout com Shift). */

@@ -32,7 +32,7 @@ export function isValidCombo(combo: unknown): combo is string {
   const m = combo.match(/^((?:Ctrl\+)?(?:Shift\+)?(?:Alt\+)?)(.+)$/)
   if (!m) return false
   const [, mods, key] = m
-  const keyOk = /^([A-Z0-9]|F([1-9]|1[0-2])|Tab|Space|Enter|[,.;/\\'`[\]=-])$/.test(key)
+  const keyOk = /^([A-Z0-9]|F([1-9]|1[0-2])|Tab|Space|Enter|Left|Right|Up|Down|Home|End|PageUp|PageDown|Insert|Delete|Backspace|[,.;/\\'`[\]=-])$/.test(key)
   if (!keyOk) return false
   if (!mods.includes('Ctrl') && !mods.includes('Alt') && !/^F\d/.test(key)) return false
   return true
@@ -46,6 +46,11 @@ export function sanitizeShortcuts(input: unknown): ShortcutMap {
 }
 
 /** "Ctrl+Shift+G" → "Ctrl Shift G" (exibição). */
+const ARROWS: Record<string, string> = { Left: '←', Right: '→', Up: '↑', Down: '↓' }
+
 export function formatCombo(combo: string): string {
-  return combo.replace(/\+(?=.)/g, ' ')
+  return combo
+    .split(/\+(?=.)/)
+    .map((part) => ARROWS[part] ?? part)
+    .join(' ')
 }

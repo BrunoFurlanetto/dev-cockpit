@@ -17,6 +17,8 @@ export interface AppConfig {
   terminalFontFamily: string
   terminalFontSize: number
   shortcuts: ShortcutMap
+  /** Texto enviado pelo botão "Finalizar sessão". */
+  finalizeMessage: string
 }
 
 export interface ProjectInfo {
@@ -260,6 +262,8 @@ export interface ClaudeSessionState {
   ready: boolean
   hadPrompt: boolean
   notificationType: string | null
+  /** Algum hook já chegou desta sessão (sem hooks, só há a reserva por inatividade). */
+  hooked: boolean
 }
 
 export interface PromptHistoryEntry {
@@ -459,8 +463,96 @@ export const IPC = {
   cdpInfo: 'cdp:info',
   todosGet: 'todos:get',
   todosSet: 'todos:set',
-  todosCounts: 'todos:counts'
+  todosCounts: 'todos:counts',
+  graphStatus: 'graph:status',
+  graphChanged: 'graph:changed',
+  graphEnsure: 'graph:ensure',
+  graphReindex: 'graph:reindex',
+  agentsScan: 'agents:scan',
+  agentsApply: 'agents:apply',
+  agentsUndo: 'agents:undo',
+  prList: 'pr:list',
+  prDetail: 'pr:detail',
+  githubSetToken: 'github:set-token'
 } as const
+
+// ---------- 1.2.0: grafo do codebase (CodeGraph) ----------
+
+export type GraphState = 'not-installed' | 'indexing' | 'ready' | 'error'
+
+export interface GraphStatus {
+  projectId: string
+  state: GraphState
+  message?: string
+}
+
+export type ToolsPatch =
+  | { kind: 'patch'; lineIndex: number; before: string; after: string }
+  /** Sem `tools:` (herda tudo) ou já contém a ferramenta. */
+  | { kind: 'has-access' }
+  /** Formato que não dá para editar com segurança. */
+  | { kind: 'manual' }
+
+/** Agente que ainda não enxerga o CodeGraph (lista de ferramentas fechada). */
+export interface AgentToolsItem {
+  path: string
+  scope: 'user' | 'project'
+  patch: Extract<ToolsPatch, { kind: 'patch' | 'manual' }>
+}
+
+// ---------- 1.2.0: PRs abertos (só leitura) ----------
+
+export interface PullRequestSummary {
+  number: number
+  title: string
+  author: string
+  headRef: string
+  baseRef: string
+  isDraft: boolean
+  /** Comentários gerais + threads inline. */
+  commentCount: number
+  url: string
+  updatedAt: string
+}
+
+export interface PrComment {
+  id: string
+  author: string
+  body: string
+  createdAt: string
+  url: string
+}
+
+export interface PrReview {
+  id: string
+  author: string
+  state: string
+  body: string
+  createdAt: string
+  url: string
+}
+
+export interface PrReviewThread {
+  id: string
+  path: string
+  line: number | null
+  isResolved: boolean
+  isOutdated: boolean
+  diffHunk: string
+  comments: PrComment[]
+}
+
+export interface PullRequestDetail extends PullRequestSummary {
+  comments: PrComment[]
+  reviews: PrReview[]
+  threads: PrReviewThread[]
+  /** Há mais itens no GitHub do que os buscados. */
+  truncated: boolean
+}
+
+export type PrErrorKind = 'auth' | 'forbidden' | 'rate-limit' | 'graphql' | 'network' | 'no-remote' | 'no-token'
+
+export type PrResult<T> = { ok: true; data: T } | { ok: false; error: { kind: PrErrorKind; message: string; resetAt?: string } }
 
 export interface CockpitApi {
   config: {
@@ -561,6 +653,26 @@ export interface CockpitApi {
     set(projectId: string, items: TodoItem[]): Promise<TodoItem[]>
     /** Tarefas pendentes por projeto. */
     counts(): Promise<Record<string, number>>
+  }
+  graph: {
+    status(projectId: string): Promise<GraphStatus>
+    /** Ao abrir o projeto: cria o índice na primeira vez. */
+    ensure(projectId: string): Promise<GraphStatus>
+    reindex(projectId: string): Promise<GraphStatus>
+    onChanged(cb: (s: GraphStatus) => void): () => void
+  }
+  agents: {
+    /** Agentes (do usuário e do projeto) que precisam de mcp__codegraph em `tools:`. */
+    scan(projectId: string | null): Promise<AgentToolsItem[]>
+    apply(projectId: string | null, paths: string[]): Promise<{ applied: number; skipped: string[] }>
+    /** Restaura os arquivos da última liberação. */
+    undo(): Promise<{ restored: number }>
+  }
+  prs: {
+    list(projectId: string): Promise<PrResult<PullRequestSummary[]>>
+    detail(projectId: string, number: number): Promise<PrResult<PullRequestDetail>>
+    /** Token manual (fallback), cifrado no main; null apaga. */
+    setToken(token: string | null): Promise<boolean>
   }
   browser: {
     /** Abre (ou foca) a janela do navegador; com URL, abre numa aba nova. */

@@ -8,6 +8,7 @@ import {
   type TimeSummary,
   type VaultChange,
   type ClaudeSessionState,
+  type GraphStatus,
   type TestResult
 } from '@shared/ipc'
 
@@ -115,6 +116,22 @@ const api: CockpitApi = {
     get: (id) => ipcRenderer.invoke(IPC.todosGet, id),
     set: (id, items) => ipcRenderer.invoke(IPC.todosSet, id, items),
     counts: () => ipcRenderer.invoke(IPC.todosCounts)
+  },
+  graph: {
+    status: (id) => ipcRenderer.invoke(IPC.graphStatus, id),
+    ensure: (id) => ipcRenderer.invoke(IPC.graphEnsure, id),
+    reindex: (id) => ipcRenderer.invoke(IPC.graphReindex, id),
+    onChanged: (cb) => subscribe<[GraphStatus]>(IPC.graphChanged, cb)
+  },
+  agents: {
+    scan: (id) => ipcRenderer.invoke(IPC.agentsScan, id),
+    apply: (id, paths) => ipcRenderer.invoke(IPC.agentsApply, id, paths),
+    undo: () => ipcRenderer.invoke(IPC.agentsUndo)
+  },
+  prs: {
+    list: (id) => ipcRenderer.invoke(IPC.prList, id),
+    detail: (id, n) => ipcRenderer.invoke(IPC.prDetail, id, n),
+    setToken: (t) => ipcRenderer.invoke(IPC.githubSetToken, t)
   },
   browser: {
     open: (url) => ipcRenderer.send(IPC.browserOpen, url),

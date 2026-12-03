@@ -13,12 +13,14 @@ import type {
   VaultIndex,
   VaultNote,
   VaultSummary,
-  ClaudeSessionState
+  ClaudeSessionState,
+  GraphStatus
 } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
-import { Setup } from './components/Setup'
+import { Setup, type Section } from './components/Setup'
 import { Home } from './components/Home'
 import { ProjectView, type ClaudeTab } from './components/ProjectView'
+import type { PromptSource } from './prPrompt'
 import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './components/PromptDialog'
 import { Toast } from './components/Toast'
 import { Palette, type PaletteItem } from './components/Palette'
@@ -42,10 +44,71 @@ function EngineLabel({ docker }: { docker: DockerSummary | null }): React.JSX.El
   return <span>{`Docker Engine${e.version ? ` ${e.version}` : ''}${e.platform ? ` · ${e.platform}` : ''}`}</span>
 }
 
+const CODEGRAPH_INSTALL = 'npm i -g @colbymchenry/codegraph'
+const CODEGRAPH_INSTALL_PS = 'irm https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.ps1 | iex'
+
+function GraphLabel({ projectId, onInstall, onAgents }: { projectId: string; onInstall: () => void; onAgents: () => void }): React.JSX.Element | null {
+  const [status, setStatus] = useState<GraphStatus | null>(null)
+  const [blocked, setBlocked] = useState(0)
+  useEffect(() => {
+    if (status?.state !== 'ready') return
+    void window.cockpit.agents.scan(projectId).then((items) => setBlocked(items.filter((i) => i.patch.kind === 'patch').length))
+  }, [projectId, status?.state])
+  useEffect(() => {
+    let alive = true
+    void window.cockpit.graph.status(projectId).then((s) => alive && setStatus(s))
+    const off = window.cockpit.graph.onChanged((s) => {
+      if (s.projectId === projectId) setStatus(s)
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [projectId])
+  if (!status) return null
+  const reindex = (): void => void window.cockpit.graph.reindex(projectId).then(setStatus)
+  if (status.state === 'not-installed')
+    return (
+      <span>
+        grafo: não instalado ·{' '}
+        <button className="statusbar-link" onClick={onInstall}>
+          instalar
+        </button>{' '}
+        ·{' '}
+        <button className="statusbar-link" onClick={() => void window.cockpit.graph.ensure(projectId).then(setStatus)}>
+          verificar
+        </button>
+      </span>
+    )
+  if (status.state === 'indexing') return <span>grafo: indexando…</span>
+  return (
+    <span title={status.state === 'error' ? status.message : 'CodeGraph disponível nas sessões do Claude'}>
+      {status.state === 'error' ? 'grafo: erro' : 'grafo: pronto'} ·{' '}
+      <button className="statusbar-link" onClick={reindex}>
+        reindexar
+      </button>
+      {status.state === 'ready' && blocked > 0 && (
+        <>
+          {' '}
+          ·{' '}
+          <button className="statusbar-link" onClick={onAgents} title="Agentes com tools: fechado ainda não enxergam o grafo">
+            liberar nos agentes ({blocked})
+          </button>
+        </>
+      )}
+    </span>
+  )
+}
+
 export function App(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>('loading')
   const [config, setConfig] = useState<AppConfig | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<Section | undefined>(undefined)
+  // A seção pedida (ex.: "liberar nos agentes") vale só para aquela abertura.
+  useEffect(() => {
+    if (!settingsOpen) setSettingsSection(undefined)
+  }, [settingsOpen])
   const [projects, setProjects] = useState<ProjectInfo[] | null>(null)
   const [openTabs, setOpenTabs] = useState<ProjectInfo[]>([])
   const [active, setActive] = useState<string>('home')
@@ -61,7 +124,7 @@ export function App(): React.JSX.Element {
   const [vaultChange, setVaultChange] = useState<VaultChange | null>(null)
   const [claudeStates, setClaudeStates] = useState<Record<string, ClaudeSessionState>>({})
   const [claudeTabs, setClaudeTabs] = useState<Record<string, ClaudeTab[]>>({})
-  const [promptNote, setPromptNote] = useState<{ note: VaultNote; projectId: string } | null>(null)
+  const [prompt, setPrompt] = useState<{ source: PromptSource; projectId: string } | null>(null)
   const [gitInfo, setGitInfo] = useState<Record<string, { branch: string | null; changed: number }>>({})
 
   useEffect(() => {
@@ -463,6 +526,7 @@ export function App(): React.JSX.Element {
     }
     if (ap) {
       action('claude', 'Nova sessão do Claude', () => sendRequest(ap.id, { type: 'claude' }), formatCombo(shortcuts.newClaude), 'terminal')
+      action('finalize', 'Finalizar sessão do Claude', () => sendRequest(ap.id, { type: 'finalize' }), undefined, 'encerrar registrar fechar')
       action('shell', 'Novo PowerShell', () => sendRequest(ap.id, { type: 'shell' }), undefined, 'terminal pwsh shell')
       action('panels', 'Mostrar/esconder Vault e Docker', () => sendRequest(ap.id, { type: 'togglePanels' }), undefined, 'painéis layout')
       action('review', 'Revisão do git', () => sendRequest(ap.id, { type: 'openReview' }), formatCombo(shortcuts.review), 'commit diff alterações')
@@ -514,6 +578,8 @@ export function App(): React.JSX.Element {
               initial={config}
               onSaved={onConfigSaved}
               onCancel={settingsOpen ? () => setSettingsOpen(false) : undefined}
+              activeProjectId={openTabs.find((t) => t.id === active)?.id ?? null}
+              initialSection={settingsSection}
             />
           </div>
         )}
@@ -556,9 +622,11 @@ export function App(): React.JSX.Element {
                   onOpenSettings={() => setSettingsOpen(true)}
                   claudeStates={claudeStates}
                   onClaudeTabs={(tabs) => setClaudeTabs((m) => ({ ...m, [p.id]: tabs }))}
-                  onImplement={(note) => setPromptNote({ note, projectId: p.id })}
+                  onImplement={(note) => setPrompt({ source: { kind: 'note', note }, projectId: p.id })}
+                  onSendPr={(pr, items) => setPrompt({ source: { kind: 'pr', pr, items }, projectId: p.id })}
                   shortcuts={shortcuts}
                   terminalFont={{ family: config.terminalFontFamily, size: config.terminalFontSize }}
+                  finalizeMessage={config.finalizeMessage}
                   onGitChange={(info) =>
                     setGitInfo((m) => {
                       if (!info) {
@@ -578,17 +646,17 @@ export function App(): React.JSX.Element {
           </>
         )}
 
-        {promptNote && projects && (
+        {prompt && projects && (
           <PromptDialog
-            note={promptNote.note}
+            source={prompt.source}
             projects={[...projects].sort((a, b) => {
-              const rank = (x: ProjectInfo): number => (x.id === promptNote.projectId ? 0 : openTabs.some((t) => t.id === x.id) ? 1 : 2)
+              const rank = (x: ProjectInfo): number => (x.id === prompt.projectId ? 0 : openTabs.some((t) => t.id === x.id) ? 1 : 2)
               return rank(a) - rank(b) || a.name.localeCompare(b.name, 'pt-BR')
             })}
-            defaultProjectId={promptNote.projectId}
+            defaultProjectId={prompt.projectId}
             sessionsByProject={sessionsForPrompt}
             onSend={sendPrompt}
-            onClose={() => setPromptNote(null)}
+            onClose={() => setPrompt(null)}
           />
         )}
 
@@ -619,6 +687,27 @@ export function App(): React.JSX.Element {
             )}
             <span>{activeProject.path}</span>
             <span className="spacer" />
+            <GraphLabel
+              projectId={activeProject.id}
+              onInstall={() => {
+                const ok = window.confirm(
+                  `Instalar o CodeGraph (grafo do codebase para os agentes)?
+
+O comando abaixo roda num PowerShell deste projeto:
+${CODEGRAPH_INSTALL}
+
+Sem Node/npm, use o instalador oficial:
+${CODEGRAPH_INSTALL_PS}
+
+Depois, clique em "verificar" no rodapé.`
+                )
+                if (ok) sendRequest(activeProject.id, { type: 'shellCommand', text: CODEGRAPH_INSTALL })
+              }}
+              onAgents={() => {
+                setSettingsSection('grafo')
+                setSettingsOpen(true)
+              }}
+            />
             <EngineLabel docker={docker} />
             {vaultSummary?.name && <span>vault: {vaultSummary.name}</span>}
             <span>{savedLayouts.has(activeProject.id) ? `layout salvo: ${activeProject.name}` : 'layout padrão'}</span>

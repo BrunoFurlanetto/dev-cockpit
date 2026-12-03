@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ProjectInfo, PromptHistoryEntry, VaultNote } from '@shared/ipc'
 import { relativeTime } from '../format'
 import { CloseIcon } from './Icons'
+import { buildPrPrompt, type PromptSource } from '../prPrompt'
 
 export interface ClaudeSessionRef {
   sessionId: string
@@ -11,7 +12,8 @@ export interface ClaudeSessionRef {
 export type PromptTarget = 'new' | string
 
 interface Props {
-  note: VaultNote
+  /** Nota do vault (Implementar com Claude) ou comentários de um PR. */
+  source: PromptSource
   projects: ProjectInfo[]
   defaultProjectId: string | null
   /** Sessões do Claude abertas por projeto. */
@@ -57,7 +59,7 @@ export function buildPrompt(note: VaultNote, mode: Mode, attachNote: boolean, ma
   return parts.join('\n\n')
 }
 
-export function PromptDialog({ note, projects, defaultProjectId, sessionsByProject, onSend, onClose }: Props): React.JSX.Element {
+export function PromptDialog({ source, projects, defaultProjectId, sessionsByProject, onSend, onClose }: Props): React.JSX.Element {
   const [projectId, setProjectId] = useState<string>(defaultProjectId ?? projects[0]?.id ?? '')
   const sessions = sessionsByProject[projectId] ?? []
   const [target, setTarget] = useState<PromptTarget>(sessions[0]?.sessionId ?? 'new')
@@ -65,7 +67,11 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
   const [attachNote, setAttachNote] = useState(true)
   const [markTasks, setMarkTasks] = useState(true)
   const [openReview, setOpenReview] = useState(false)
-  const generated = useMemo(() => buildPrompt(note, mode, attachNote, markTasks), [note, mode, attachNote, markTasks])
+  const note = source.kind === 'note' ? source.note : null
+  const generated = useMemo(
+    () => (source.kind === 'note' ? buildPrompt(source.note, mode, attachNote, markTasks) : buildPrPrompt(source.pr, source.items, mode)),
+    [source, mode, attachNote, markTasks]
+  )
   const [text, setText] = useState(generated)
   const [edited, setEdited] = useState(false)
   const [history, setHistory] = useState<PromptHistoryEntry[]>([])
@@ -77,10 +83,12 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
     if (!edited) setText(generated)
   }, [generated, edited])
 
+  // Histórico só para notas (a chave é o caminho da nota).
+  const historyKey = note?.path ?? null
   useEffect(() => {
-    void window.cockpit.prompts.history(note.path).then(setHistory)
+    if (historyKey) void window.cockpit.prompts.history(historyKey).then(setHistory)
     textRef.current?.focus()
-  }, [note.path])
+  }, [historyKey])
 
   // Ao trocar de projeto, a sessão volta para a primeira disponível (ou nova).
   useEffect(() => {
@@ -90,19 +98,20 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
 
   const send = (): void => {
     if (!projectId || !text.trim()) return
-    void window.cockpit.prompts.save(note.path, { ts: Date.now(), projectId, text })
+    if (historyKey) void window.cockpit.prompts.save(historyKey, { ts: Date.now(), projectId, text })
     onSend(projectId, target, text, openReview)
     onClose()
   }
 
-  const tasks = pendingTasks(note.body).length
+  const tasks = note ? pendingTasks(note.body).length : 0
+  const heading = note ? 'Implementar com Claude' : 'Corrigir PR com Claude'
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <section
         className="modal prompt-modal"
         role="dialog"
-        aria-label="Implementar com Claude"
+        aria-label={heading}
         onKeyDown={(e) => {
           if (e.key === 'Escape') onClose()
           if (e.key === 'Enter' && e.ctrlKey) {
@@ -113,9 +122,14 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
       >
         <div className="modal-head">
           <div className="prompt-title">
-            <span className="prompt-heading">Implementar com Claude</span>
+            <span className="prompt-heading">{heading}</span>
             <span className="prompt-origin">
-              origem: <span>{note.path}</span>
+              origem:{' '}
+              <span>
+                {source.kind === 'note'
+                  ? source.note.path
+                  : `PR #${source.pr.number} · ${source.items.length} ${source.items.length === 1 ? 'item' : 'itens'}`}
+              </span>
             </span>
           </div>
           <button className="icon-btn" aria-label="Fechar" onClick={onClose}>
@@ -170,7 +184,7 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
 
           <label className="field">
             <span className="label">
-              Prompt <span className="prompt-hint">gerado a partir da nota · edite à vontade</span>
+              Prompt <span className="prompt-hint">gerado a partir {note ? 'da nota' : 'dos comentários'} · edite à vontade</span>
               {edited && (
                 <button
                   type="button"
@@ -198,14 +212,18 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
           </label>
 
           <div className="prompt-options">
-            <label>
-              <input type="checkbox" checked={attachNote} onChange={(e) => setAttachNote(e.target.checked)} />
-              Anexar a nota completa como contexto
-            </label>
-            <label title={tasks ? undefined : 'a nota não tem tarefas pendentes'}>
-              <input type="checkbox" checked={markTasks} disabled={!tasks} onChange={(e) => setMarkTasks(e.target.checked)} />
-              Marcar tarefas na nota ao concluir
-            </label>
+            {note && (
+              <>
+                <label>
+                  <input type="checkbox" checked={attachNote} onChange={(e) => setAttachNote(e.target.checked)} />
+                  Anexar a nota completa como contexto
+                </label>
+                <label title={tasks ? undefined : 'a nota não tem tarefas pendentes'}>
+                  <input type="checkbox" checked={markTasks} disabled={!tasks} onChange={(e) => setMarkTasks(e.target.checked)} />
+                  Marcar tarefas na nota ao concluir
+                </label>
+              </>
+            )}
             <label title="Abre a revisão do git quando o Claude terminar de responder">
               <input type="checkbox" checked={openReview} onChange={(e) => setOpenReview(e.target.checked)} />
               Abrir revisão do git no final
@@ -243,7 +261,7 @@ export function PromptDialog({ note, projects, defaultProjectId, sessionsByProje
         </div>
 
         <div className="setup-foot">
-          <span className="prompt-foot-hint">Ctrl+Enter envia · o prompt fica salvo no histórico da nota</span>
+          <span className="prompt-foot-hint">Ctrl+Enter envia{note ? ' · o prompt fica salvo no histórico da nota' : ''}</span>
           <button type="button" className="btn" onClick={onClose}>
             Cancelar
           </button>

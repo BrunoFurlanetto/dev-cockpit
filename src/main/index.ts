@@ -39,8 +39,12 @@ import {
   sessionInput,
   sessionOutput,
   startClaudeHooks,
+  graphArgs,
   stopClaudeHooks
 } from './claudeHooks'
+import { ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
+import { applyAgents, scanAgents, undoAgents } from './agentTools'
+import { listPullRequests, pullRequestDetail, setGithubToken } from './github'
 import {
   activate as browserActivate,
   back as browserBack,
@@ -241,9 +245,9 @@ function registerIpc(): void {
     if (kind === 'claude') {
       if (isSessionId(opts.claudeSessionId)) {
         claudeId = opts.claudeSessionId
-        command = cfg.claudeCommand + claudeArgs(claudeId, Boolean(opts.resume))
+        command = cfg.claudeCommand + claudeArgs(claudeId, Boolean(opts.resume), cwd)
       } else {
-        command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '')
+        command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '') + graphArgs(cwd)
       }
       title = `claude · ${opts.projectId}`
     } else if (kind === 'command') {
@@ -407,6 +411,32 @@ function registerIpc(): void {
   ipcMain.handle(IPC.cdpInfo, () => cdpAtStartup)
 
   // To-do por projeto.
+  // Grafo: o renderer manda só o id; a pasta vem da configuração (nunca um caminho arbitrário).
+  const graphCwd = (id: unknown): string | null => (typeof id === 'string' ? resolveProjectPath(getConfig().projectsDir, id) : null)
+  ipcMain.handle(IPC.graphStatus, (_e, id: unknown) => (typeof id === 'string' ? graphStatus(id) : null))
+  ipcMain.handle(IPC.graphEnsure, (_e, id: unknown) => {
+    const cwd = graphCwd(id)
+    return cwd ? ensureIndex(id as string, cwd) : null
+  })
+  ipcMain.handle(IPC.graphReindex, (_e, id: unknown) => {
+    const cwd = graphCwd(id)
+    return cwd ? reindex(id as string, cwd) : null
+  })
+  ipcMain.handle(IPC.agentsScan, (_e, id: unknown) => scanAgents(graphCwd(id)))
+  ipcMain.handle(IPC.agentsApply, (_e, id: unknown, paths: unknown) =>
+    applyAgents(graphCwd(id), Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : [])
+  )
+  ipcMain.handle(IPC.agentsUndo, () => undoAgents())
+  const noProject = { ok: false, error: { kind: 'no-remote', message: 'Projeto inválido' } } as const
+  ipcMain.handle(IPC.prList, (_e, id: unknown) => {
+    const cwd = graphCwd(id)
+    return cwd ? listPullRequests(cwd) : noProject
+  })
+  ipcMain.handle(IPC.prDetail, (_e, id: unknown, n: unknown) => {
+    const cwd = graphCwd(id)
+    return cwd && Number.isInteger(n) ? pullRequestDetail(cwd, n as number) : noProject
+  })
+  ipcMain.handle(IPC.githubSetToken, (_e, t: unknown) => setGithubToken(typeof t === 'string' && t.trim() ? t : null))
   ipcMain.handle(IPC.todosGet, (_e, id: unknown) => getTodos(id))
   ipcMain.handle(IPC.todosSet, (_e, id: unknown, items: unknown) => saveTodos(id, items))
   ipcMain.handle(IPC.todosCounts, () => todoCounts())
@@ -445,6 +475,10 @@ if (!gotLock) {
     // Antes da janela: o arquivo de hooks precisa existir quando a primeira sessão do Claude abrir.
     await startClaudeHooks((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.claudeState, s)
+    }).catch(() => undefined)
+    // Também antes da janela: a configuração MCP do grafo entra no comando das sessões.
+    await initCodegraph((s) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.graphChanged, s)
     }).catch(() => undefined)
     startTimeTracking((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.timeChanged, s)

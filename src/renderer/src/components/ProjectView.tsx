@@ -12,16 +12,20 @@ import {
   type VaultIndex,
   type VaultNote,
   type ClaudeSessionState,
+  type ClaudeState,
   type GitStatus,
-  type TestResult
+  type TestResult,
+  type PullRequestDetail
 } from '@shared/ipc'
-import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon } from './Icons'
+import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon, PrIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
 import { CommandStrip, type CommandState } from './CommandStrip'
 import { VaultPanel } from './VaultPanel'
 import { TodoPanel } from './TodoPanel'
+import { PullRequestsPanel, type PrSendItem } from './PullRequestsPanel'
 import { ReviewView } from './ReviewView'
+import { finalizeReducer, FINALIZE_CLOSE_DELAY_MS, type FinalizeEvent, type FinalizePhase } from '../finalize'
 import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
 import { Toast } from './Toast'
 import type { ProjectRequest } from '../requests'
@@ -52,6 +56,8 @@ interface Session {
   pendingPrompt?: string
   /** Abrir a revisão do git quando esta sessão terminar a próxima resposta. */
   reviewArm?: 'armed' | 'working'
+  /** "Finalizar sessão" em andamento. */
+  finalize?: FinalizePhase
 }
 
 export interface ClaudeTab {
@@ -82,10 +88,14 @@ interface Props {
   /** Sessões do Claude desta aba de projeto (para o modal de prompt e os avisos). */
   onClaudeTabs: (tabs: ClaudeTab[]) => void
   onImplement: (note: VaultNote) => void
+  /** Comentários de PR marcados para o Claude (abre o modal de prompt). */
+  onSendPr: (pr: PullRequestDetail, items: PrSendItem[]) => void
   /** Branch e nº de arquivos alterados (rodapé). */
   onGitChange: (info: { branch: string | null; changed: number } | null) => void
   shortcuts: ShortcutMap
   terminalFont: { family: string; size: number }
+  /** Texto enviado pelo botão "Finalizar sessão". */
+  finalizeMessage: string
 }
 
 /** Cola texto no terminal (bracketed paste) e envia com Enter. */
@@ -125,11 +135,24 @@ export function ProjectView(props: Props): React.JSX.Element {
     claudeStates,
     onClaudeTabs,
     onImplement,
+    onSendPr,
     onGitChange,
     shortcuts,
-    terminalFont
+    terminalFont,
+    finalizeMessage
   } = props
-  const [viewMode, setViewMode] = useState<'workspace' | 'review'>('workspace')
+  const [viewMode, setViewMode] = useState<'workspace' | 'review' | 'prs'>('workspace')
+  // Badge de PRs: uma consulta leve da lista ao abrir o projeto; depois segue o painel.
+  const [prCount, setPrCount] = useState<number | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void window.cockpit.prs.list(project.id).then((r) => {
+      if (!cancelled) setPrCount(r.ok ? r.data.length : null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [project.id])
   const [vaultRequest, setVaultRequest] = useState<{ path: string; nonce: number } | undefined>(undefined)
   const nextKey = useRef(1)
 
@@ -199,11 +222,13 @@ export function ProjectView(props: Props): React.JSX.Element {
         setSessions((list) => {
           const cur = list.find((x) => x.key === s.key)
           if (!cur?.pendingPrompt || !cur.ptyId) return list
-          pasteAndSubmit(cur.ptyId, cur.pendingPrompt)
+          // PowerShell: digita o comando direto (sem bracketed paste).
+          if (cur.kind === 'shell') window.cockpit.pty.write(cur.ptyId, `${cur.pendingPrompt}\r`)
+          else pasteAndSubmit(cur.ptyId, cur.pendingPrompt)
           return list.map((x) => (x.key === s.key ? { ...x, pendingPrompt: undefined } : x))
         })
       }
-      if (st?.ready) send()
+      if (st?.ready || s.kind === 'shell') send()
       else timers.push(setTimeout(send, READY_FALLBACK_MS))
     }
     return () => timers.forEach(clearTimeout)
@@ -410,6 +435,121 @@ export function ProjectView(props: Props): React.JSX.Element {
     setSessions(next)
   }
 
+  // ---------- Grafo do codebase ----------
+
+  // Abrir o projeto cria o índice do CodeGraph na primeira vez (o main ignora se não houver CLI ou git).
+  useEffect(() => {
+    void window.cockpit.graph.ensure(project.id)
+  }, [project.id])
+
+  // ---------- Finalizar sessão ----------
+
+  const [finalizeNote, setFinalizeNote] = useState<string | null>(null)
+  const dismissFinalizeNote = useCallback(() => setFinalizeNote(null), [])
+  const closeTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>())
+  const exitSent = useRef(new Set<number>())
+  const prevClaude = useRef<Record<string, ClaudeState>>({})
+
+  const dispatchFinalize = useCallback((key: number, ev: FinalizeEvent) => {
+    setSessions((list) => {
+      let changed = false
+      const next = list.map((s) => {
+        if (s.key !== key || !s.finalize) return s
+        const f = finalizeReducer(s.finalize, ev)
+        if (f === s.finalize) return s
+        changed = true
+        return { ...s, finalize: f }
+      })
+      return changed ? next : list
+    })
+  }, [])
+
+  const finalizeBusy = (s: Session): boolean => s.finalize === 'sent' || s.finalize === 'suspended' || s.finalize === 'closing'
+
+  const canFinalize = (s: Session | undefined): s is Session => {
+    if (!s || s.kind !== 'claude' || !s.ptyId || s.exited || s.pending || finalizeBusy(s)) return false
+    const st = s.claudeSessionId ? claudeStates[s.claudeSessionId]?.state : undefined
+    return st !== 'working' && st !== 'approval'
+  }
+
+  const startFinalize = (key: number | null): void => {
+    const s = sessions.find((x) => x.key === key)
+    if (!canFinalize(s)) return
+    pasteAndSubmit(s.ptyId!, finalizeMessage)
+    const hooked = s.claudeSessionId ? claudeStates[s.claudeSessionId]?.hooked : false
+    if (hooked) update(s.key, { finalize: 'sent' })
+    else setFinalizeNote('Registro enviado; feche a aba quando terminar.')
+  }
+
+  // Estados do Claude (hooks) → eventos da finalização. Só mudanças contam.
+  useEffect(() => {
+    const prev = prevClaude.current
+    setSessions((list) => {
+      let changed = false
+      const next = list.map((s) => {
+        if (!s.claudeSessionId || !s.finalize) return s
+        const st = claudeStates[s.claudeSessionId]
+        if (!st || st.state === prev[s.claudeSessionId]) return s
+        let ev: FinalizeEvent | null = null
+        if (st.state === 'exited') ev = { type: 'exited' }
+        else if (st.state === 'approval') ev = { type: 'approval' }
+        else if (st.state === 'waiting') ev = st.notificationType ? { type: 'notification' } : { type: 'stop' }
+        if (!ev) return s
+        const f = finalizeReducer(s.finalize, ev)
+        if (f === s.finalize) return s
+        changed = true
+        return { ...s, finalize: f }
+      })
+      return changed ? next : list
+    })
+    const snap: Record<string, ClaudeState> = {}
+    for (const [id, st] of Object.entries(claudeStates)) snap[id] = st.state
+    prevClaude.current = snap
+  }, [claudeStates])
+
+  // Efeitos de cada fase: timer do toast, /exit, fechar a aba.
+  useEffect(() => {
+    const timers = closeTimers.current
+    for (const s of sessions) {
+      if (s.finalize === 'closing' && !timers.has(s.key)) {
+        timers.set(
+          s.key,
+          setTimeout(() => {
+            timers.delete(s.key)
+            dispatchFinalize(s.key, { type: 'timerElapsed' })
+          }, FINALIZE_CLOSE_DELAY_MS)
+        )
+      } else if (s.finalize !== 'closing' && timers.has(s.key)) {
+        clearTimeout(timers.get(s.key))
+        timers.delete(s.key)
+      }
+      if (s.finalize === 'cancelled') {
+        update(s.key, { finalize: undefined })
+        setFinalizeNote(`Finalização cancelada; ${s.title} continua aberta.`)
+      }
+      if (s.finalize === 'done') {
+        if (s.exited || !s.ptyId) {
+          exitSent.current.delete(s.key)
+          closeSession(s.key)
+        } else if (!exitSent.current.has(s.key)) {
+          exitSent.current.add(s.key)
+          const ptyId = s.ptyId
+          window.cockpit.pty.write(ptyId, '/exit\r')
+          // Se o Claude não sair sozinho, encerra o processo; o exit fecha a aba.
+          setTimeout(() => window.cockpit.pty.kill(ptyId), FINALIZE_CLOSE_DELAY_MS)
+        }
+      }
+    }
+    for (const key of [...timers.keys()]) {
+      if (!sessions.some((s) => s.key === key)) {
+        clearTimeout(timers.get(key))
+        timers.delete(key)
+      }
+    }
+  }, [sessions])
+
+  const closingSession = sessions.find((s) => s.finalize === 'closing')
+
   // Informa o App para salvar a sessão (sessões encerradas não voltam).
   const sessionsCb = useRef(onSessionsChange)
   sessionsCb.current = onSessionsChange
@@ -543,6 +683,8 @@ export function ProjectView(props: Props): React.JSX.Element {
       const c = commands.find((x) => x.id === request.commandId)
       runCommand(request.commandId, c?.label)
     } else if (request.type === 'claude') addSession('claude')
+    else if (request.type === 'finalize') startFinalize(current)
+    else if (request.type === 'shellCommand') addSession('shell', request.text)
     else if (request.type === 'shell') addSession('shell')
     else if (request.type === 'togglePanels') setLayout({ rightHidden: !layout.rightHidden })
     else if (request.type === 'note') {
@@ -611,6 +753,15 @@ export function ProjectView(props: Props): React.JSX.Element {
             <span className="side-badge">{gitStatus.files.length > 99 ? '99+' : gitStatus.files.length}</span>
           )}
         </button>
+        <button
+          className={`side-btn git-btn ${viewMode === 'prs' ? 'active' : ''}`}
+          aria-label="PRs abertos"
+          title="PRs abertos"
+          onClick={() => setViewMode((m) => (m === 'prs' ? 'workspace' : 'prs'))}
+        >
+          <PrIcon />
+          {prCount ? <span className="side-badge">{prCount > 99 ? '99+' : prCount}</span> : null}
+        </button>
       </aside>
 
       {viewMode === 'review' && (
@@ -624,8 +775,17 @@ export function ProjectView(props: Props): React.JSX.Element {
           onBack={() => setViewMode('workspace')}
         />
       )}
-      {/* Fica montada (escondida) durante a revisão para manter os terminais vivos. */}
-      <div className={`workspace ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode === 'review'}>
+      {viewMode === 'prs' && (
+        <PullRequestsPanel
+          project={project}
+          visible={active}
+          onCount={setPrCount}
+          onBack={() => setViewMode('workspace')}
+          onSendToClaude={(pr, items) => onSendPr(pr, items)}
+        />
+      )}
+      {/* Fica montada (escondida) durante a revisão e os PRs para manter os terminais vivos. */}
+      <div className={`workspace ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode !== 'workspace'}>
         <section className="panel terminal-panel">
           <div className="panel-header">
             <span className="label">Terminal</span>
@@ -641,6 +801,11 @@ export function ProjectView(props: Props): React.JSX.Element {
                 >
                   {s.title}
                   {s.exited && <span className="badge">ENCERRADO</span>}
+                  {!s.exited && finalizeBusy(s) && (
+                    <span className="badge badge-wait" title="Finalizando: a aba fecha quando o Claude terminar de registrar">
+                      FINALIZANDO
+                    </span>
+                  )}
                   {isWaiting(s) && (
                     <span
                       className="badge badge-wait"
@@ -673,6 +838,16 @@ export function ProjectView(props: Props): React.JSX.Element {
             <button className="new-session" onClick={() => addSession('shell')} title="Novo PowerShell">
               + pwsh
             </button>
+            {currentSession?.kind === 'claude' && !currentSession.exited && (
+              <button
+                className="new-session"
+                disabled={!canFinalize(currentSession)}
+                onClick={() => startFinalize(currentSession.key)}
+                title="Finalizar sessão: envia a mensagem de finalização e fecha a aba quando o Claude terminar"
+              >
+                finalizar
+              </button>
+            )}
             <span className="cwd" title={currentSession?.cwd ?? project.path}>
               {LRM}
               {currentSession?.cwd ?? project.path}
@@ -772,7 +947,11 @@ export function ProjectView(props: Props): React.JSX.Element {
                   fontSize={terminalFont.size}
                   visible={active && s.key === current}
                   onCreated={(info) => update(s.key, { title: info.title, cwd: info.cwd, ptyId: info.id })}
-                  onExit={() => update(s.key, { exited: true })}
+                  onExit={() => {
+                    update(s.key, { exited: true })
+                    dispatchFinalize(s.key, { type: 'exited' })
+                  }}
+                  onUserInput={finalizeBusy(s) ? () => dispatchFinalize(s.key, { type: 'userInput' }) : undefined}
                   onError={() => update(s.key, { exited: true })}
                 />
               )
@@ -855,6 +1034,15 @@ export function ProjectView(props: Props): React.JSX.Element {
             </div>
           </>
         )}
+        {closingSession && (
+          <Toast
+            message={`Fechando ${closingSession.title} em 5 s`}
+            action={{ label: 'Cancelar', onClick: () => dispatchFinalize(closingSession.key, { type: 'cancel' }) }}
+            onDismiss={() => dispatchFinalize(closingSession.key, { type: 'cancel' })}
+            timeoutMs={FINALIZE_CLOSE_DELAY_MS + 5000}
+          />
+        )}
+        {!closingSession && finalizeNote && <Toast message={finalizeNote} onDismiss={dismissFinalizeNote} />}
         {urlToast && (
           <Toast
             message={`${urlToast.label} ouvindo em ${urlToast.url}`}

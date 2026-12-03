@@ -31,27 +31,27 @@ test('link obsidian:// com espaço e acento; sem vault abre o último', () => {
 
 const fakeSleep = () => {
   const clock = { t: 0 }
-  return { clock, sleep: async (ms: number) => void (clock.t += ms) }
+  return { clock, sleep: async (ms: number) => void (clock.t += ms), now: () => clock.t }
 }
 
 test('waitForPort: porta abre no meio', async () => {
-  const { clock, sleep } = fakeSleep()
-  const ok = await waitForPort(async () => clock.t >= 1500, { timeoutMs: 20000, intervalMs: 500, sleep })
+  const { clock, sleep, now } = fakeSleep()
+  const ok = await waitForPort(async () => clock.t >= 1500, { timeoutMs: 20000, intervalMs: 500, sleep, now })
   expect(ok).toBe(true)
   expect(clock.t).toBe(1500)
 })
 
 test('waitForPort: estoura o prazo', async () => {
-  const { clock, sleep } = fakeSleep()
-  expect(await waitForPort(async () => false, { timeoutMs: 2000, intervalMs: 500, sleep })).toBe(false)
+  const { clock, sleep, now } = fakeSleep()
+  expect(await waitForPort(async () => false, { timeoutMs: 2000, intervalMs: 500, sleep, now })).toBe(false)
   expect(clock.t).toBe(2000)
 })
 
 test('waitForPort: cancelamento ("abrir sem o vault") encerra com false', async () => {
-  const { sleep } = fakeSleep()
+  const { sleep, now } = fakeSleep()
   const ac = new AbortController()
   let calls = 0
-  const r = await waitForPort(async () => (++calls === 2 && ac.abort(), false), { timeoutMs: 20000, intervalMs: 500, signal: ac.signal, sleep })
+  const r = await waitForPort(async () => (++calls === 2 && ac.abort(), false), { timeoutMs: 20000, intervalMs: 500, signal: ac.signal, sleep, now })
   expect(r).toBe(false)
   expect(calls).toBe(2)
 })
@@ -76,4 +76,11 @@ test('sharedWait: pedidos simultâneos na mesma porta compartilham uma espera; d
   expect(await Promise.all([a, b])).toEqual([true, true])
   void sharedWait(22360, async () => (starts++, false))
   expect(starts).toBe(2)
+})
+
+test('waitForPort: prazo é tempo de relógio — checagens lentas (connect em timeout) contam', async () => {
+  const { clock, sleep, now } = fakeSleep()
+  const slowCheck = async () => ((clock.t += 500), false)
+  expect(await waitForPort(slowCheck, { timeoutMs: 2000, intervalMs: 500, sleep, now })).toBe(false)
+  expect(clock.t).toBeLessThanOrEqual(2500)
 })

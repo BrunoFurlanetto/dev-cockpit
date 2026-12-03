@@ -28,6 +28,7 @@ import { ReviewView } from './ReviewView'
 import { finalizeReducer, runFinalizeExit, FINALIZE_CLOSE_DELAY_MS, type FinalizeEvent, type FinalizePhase } from '../finalize'
 import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
 import { Toast } from './Toast'
+import { promptRoute } from '../promptRoute'
 import type { ProjectRequest } from '../requests'
 
 /** Marca de direção esquerda→direita (para textos cortados com direction: rtl). */
@@ -343,13 +344,22 @@ export function ProjectView(props: Props): React.JSX.Element {
 
   /** Sessão do Claude que recebe o "pedir ajuste": a atual, senão a primeira aberta. */
   const adjustSession = (): Session | undefined => {
-    const alive = sessions.filter((s) => s.kind === 'claude' && !s.exited && !s.pending && s.ptyId)
+    // Inclui abas aguardando o Obsidian: o prompt fica guardado até o pty nascer.
+    const alive = sessions.filter((s) => s.kind === 'claude' && !s.exited && !s.pending && (s.ptyId || s.obsidian))
     return alive.find((s) => s.key === current) ?? alive[0]
+  }
+
+  /** Guarda o prompt na aba; o efeito de pendingPrompt cola quando o Claude estiver pronto. */
+  const queuePrompt = (key: number, text: string, arm?: 'armed'): void => {
+    setCurrent(key)
+    setSessions((list) => list.map((x) => (x.key === key ? { ...x, pendingPrompt: text, ...(arm ? { reviewArm: arm } : {}) } : x)))
   }
 
   const sendAdjust = (text: string): void => {
     const s = adjustSession()
-    if (s?.ptyId) pasteAndSubmit(s.ptyId, text)
+    const route = promptRoute(s)
+    if (route === 'paste' && s?.ptyId) pasteAndSubmit(s.ptyId, text)
+    else if (route === 'queue' && s) queuePrompt(s.key, text)
     else addSession('claude', text)
   }
 
@@ -755,11 +765,13 @@ export function ProjectView(props: Props): React.JSX.Element {
       if (request.target === 'new') addSession('claude', request.text, arm)
       else {
         const s = sessions.find((x) => x.claudeSessionId === request.target && !x.exited)
-        if (s?.ptyId) {
+        const route = promptRoute(s)
+        if (route === 'paste' && s?.ptyId) {
           setCurrent(s.key)
           if (arm) setSessions((list) => list.map((x) => (x.key === s.key ? { ...x, reviewArm: arm } : x)))
           pasteAndSubmit(s.ptyId, request.text)
-        } else addSession('claude', request.text, arm)
+        } else if (route === 'queue' && s) queuePrompt(s.key, request.text, arm)
+        else addSession('claude', request.text, arm)
       }
     } else if (request.type === 'openReview') {
       setViewMode('review')

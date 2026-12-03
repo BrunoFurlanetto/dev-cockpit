@@ -59,20 +59,21 @@ export function obsidianOpenUrl(vaultDir: string): string {
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-/** Checa até abrir, estourar o prazo ou ser cancelada. O tempo é a soma das pausas. */
+/** Checa até abrir, estourar o prazo ou ser cancelada. Prazo em tempo de relógio: checagens lentas também contam. */
 export async function waitForPort(
   check: () => Promise<boolean>,
-  opts: { timeoutMs: number; intervalMs: number; signal?: AbortSignal; sleep?: (ms: number) => Promise<void> }
+  opts: { timeoutMs: number; intervalMs: number; signal?: AbortSignal; sleep?: (ms: number) => Promise<void>; now?: () => number }
 ): Promise<boolean> {
   const sleep = opts.sleep ?? defaultSleep
-  let elapsed = 0
+  const now = opts.now ?? Date.now
+  const end = now() + opts.timeoutMs
   for (;;) {
     if (opts.signal?.aborted) return false
     if (await check()) return true
     if (opts.signal?.aborted) return false
-    if (elapsed >= opts.timeoutMs) return false
-    await sleep(opts.intervalMs)
-    elapsed += opts.intervalMs
+    const left = end - now()
+    if (left <= 0) return false
+    await sleep(Math.min(opts.intervalMs, left))
   }
 }
 

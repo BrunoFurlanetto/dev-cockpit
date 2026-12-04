@@ -42,9 +42,10 @@ import {
   graphArgs,
   stopClaudeHooks
 } from './claudeHooks'
-import { ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
+import { codegraphAvailable, ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
 import { applyAgents, scanAgents, undoAgents } from './agentTools'
 import { listPullRequests, pullRequestDetail, setGithubToken } from './github'
+import { obsidianStatus, openObsidian, openObsidianAtStartup, waitObsidianReady } from './obsidian'
 import {
   activate as browserActivate,
   back as browserBack,
@@ -243,6 +244,8 @@ function registerIpc(): void {
     let title: string
     let claudeId: string | null = null
     if (kind === 'claude') {
+      // A primeira sessão do boot não nasce sem grafo por causa da checagem em andamento.
+      await codegraphAvailable().catch(() => false)
       if (isSessionId(opts.claudeSessionId)) {
         claudeId = opts.claudeSessionId
         command = cfg.claudeCommand + claudeArgs(claudeId, Boolean(opts.resume), cwd)
@@ -413,7 +416,12 @@ function registerIpc(): void {
   // To-do por projeto.
   // Grafo: o renderer manda só o id; a pasta vem da configuração (nunca um caminho arbitrário).
   const graphCwd = (id: unknown): string | null => (typeof id === 'string' ? resolveProjectPath(getConfig().projectsDir, id) : null)
-  ipcMain.handle(IPC.graphStatus, (_e, id: unknown) => (typeof id === 'string' ? graphStatus(id) : null))
+  ipcMain.handle(IPC.graphStatus, async (_e, id: unknown) => {
+    if (typeof id !== 'string') return null
+    // Durante a checagem do boot, não mostrar "não instalado" por engano.
+    await codegraphAvailable().catch(() => false)
+    return graphStatus(id)
+  })
   ipcMain.handle(IPC.graphEnsure, (_e, id: unknown) => {
     const cwd = graphCwd(id)
     return cwd ? ensureIndex(id as string, cwd) : null
@@ -435,6 +443,16 @@ function registerIpc(): void {
   ipcMain.handle(IPC.prDetail, (_e, id: unknown, n: unknown) => {
     const cwd = graphCwd(id)
     return cwd && Number.isInteger(n) ? pullRequestDetail(cwd, n as number) : noProject
+  })
+  // Obsidian: o renderer manda só o id; sem id válido vale o escopo de usuário.
+  ipcMain.handle(IPC.obsidianStatus, (_e, id: unknown) => obsidianStatus(graphCwd(id)))
+  ipcMain.on(IPC.obsidianOpen, () => openObsidian())
+  ipcMain.handle(IPC.obsidianWaitReady, async (e, id: unknown, ms: unknown) => {
+    const cwd = graphCwd(id)
+    if (!cwd) return { connected: false }
+    const r = await waitObsidianReady(cwd, ms)
+    if (!e.sender.isDestroyed()) e.sender.send(IPC.obsidianChanged)
+    return r
   })
   ipcMain.handle(IPC.githubSetToken, (_e, t: unknown) => setGithubToken(typeof t === 'string' && t.trim() ? t : null))
   ipcMain.handle(IPC.todosGet, (_e, id: unknown) => getTodos(id))
@@ -476,7 +494,7 @@ if (!gotLock) {
     await startClaudeHooks((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.claudeState, s)
     }).catch(() => undefined)
-    // Também antes da janela: a configuração MCP do grafo entra no comando das sessões.
+    // Só grava o JSON MCP do grafo; a checagem do CLI segue em segundo plano.
     await initCodegraph((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.graphChanged, s)
     }).catch(() => undefined)
@@ -500,6 +518,8 @@ if (!gotLock) {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.vaultChanged, change)
     })
     createWindow()
+    // Sem bloquear a janela: o MCP do vault sobe com o Obsidian.
+    void openObsidianAtStartup().catch(() => undefined)
     // Reabre o navegador se ele estava aberto quando o app fechou.
     const lastBrowser = wasOpenLastTime()
     if (lastBrowser) mainWindow?.once('ready-to-show', () => openBrowser(undefined, lastBrowser))

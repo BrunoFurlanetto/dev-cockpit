@@ -15,7 +15,8 @@ const DEFAULTS: AppConfig = {
   terminalFontFamily: '',
   terminalFontSize: 13,
   shortcuts: DEFAULT_SHORTCUTS,
-  finalizeMessage: DEFAULT_FINALIZE_MESSAGE
+  finalizeMessage: DEFAULT_FINALIZE_MESSAGE,
+  autoOpenObsidian: true
 }
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
@@ -53,7 +54,8 @@ export function setConfig(input: AppConfig): AppConfig {
     terminalFontFamily: String(input.terminalFontFamily ?? '').trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 60),
     terminalFontSize: Math.min(20, Math.max(10, Math.round(Number(input.terminalFontSize) || DEFAULTS.terminalFontSize))),
     shortcuts: sanitizeShortcuts(input.shortcuts),
-    finalizeMessage: String(input.finalizeMessage ?? '').trim().slice(0, 4000) || DEFAULTS.finalizeMessage
+    finalizeMessage: String(input.finalizeMessage ?? '').trim().slice(0, 4000) || DEFAULTS.finalizeMessage,
+    autoOpenObsidian: input.autoOpenObsidian === undefined ? true : Boolean(input.autoOpenObsidian)
   }
   store().set('config', next)
   return next

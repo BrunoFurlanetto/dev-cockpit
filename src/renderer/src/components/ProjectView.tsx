@@ -28,6 +28,7 @@ import { ReviewView } from './ReviewView'
 import { finalizeReducer, runFinalizeExit, FINALIZE_CLOSE_DELAY_MS, type FinalizeEvent, type FinalizePhase } from '../finalize'
 import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
 import { Toast } from './Toast'
+import { promptRoute } from '../promptRoute'
 import type { ProjectRequest } from '../requests'
 
 /** Marca de direção esquerda→direita (para textos cortados com direction: rtl). */
@@ -58,7 +59,13 @@ interface Session {
   reviewArm?: 'armed' | 'working'
   /** "Finalizar sessão" em andamento. */
   finalize?: FinalizePhase
+  /** Esperando o MCP do Obsidian antes de criar o pty (só Claude). Com valor, o terminal não é montado. */
+  obsidian?: 'checking' | 'waiting'
 }
+
+/** Espera máxima pelo MCP do Obsidian antes de abrir a sessão mesmo assim. */
+const OBSIDIAN_WAIT_MS = 20_000
+const OBSIDIAN_NOTE = 'Sessão aberta sem o MCP do Obsidian — use /mcp depois de abrir o Obsidian'
 
 export interface ClaudeTab {
   sessionId: string
@@ -147,7 +154,7 @@ export function ProjectView(props: Props): React.JSX.Element {
   useEffect(() => {
     let cancelled = false
     void window.cockpit.prs.list(project.id).then((r) => {
-      if (!cancelled) setPrCount(r.ok ? r.data.length : null)
+      if (!cancelled) setPrCount(r.ok ? r.data.items.length : null)
     })
     return () => {
       cancelled = true
@@ -175,18 +182,52 @@ export function ProjectView(props: Props): React.JSX.Element {
     return idx + 1 // as chaves começam em 1, na mesma ordem
   })
 
+  // ---------- Obsidian garantido antes do Claude ----------
+  const [obsidianNote, setObsidianNote] = useState(false)
+  const dismissObsidianNote = useCallback(() => setObsidianNote(false), [])
+
+  /** Libera a aba para criar o pty. Aba fechada ou já liberada: nada acontece (nem aviso). */
+  const releaseObsidian = useCallback((key: number, warn: boolean) => {
+    setSessions((list) => {
+      if (!list.some((x) => x.key === key && x.obsidian)) return list
+      if (warn) setObsidianNote(true)
+      return list.map((x) => (x.key === key ? { ...x, obsidian: undefined } : x))
+    })
+  }, [])
+
+  /** Chamar com a aba já em obsidian: 'checking'. Falha do Obsidian nunca impede a sessão. */
+  const gateObsidian = useCallback(
+    (key: number) => {
+      const pid = project.id
+      void (async () => {
+        try {
+          const st = await window.cockpit.obsidian.status(pid)
+          if (!st.configured || st.connected) return releaseObsidian(key, false)
+          setSessions((list) => list.map((x) => (x.key === key && x.obsidian ? { ...x, obsidian: 'waiting' } : x)))
+          const r = await window.cockpit.obsidian.waitReady(pid, OBSIDIAN_WAIT_MS)
+          releaseObsidian(key, !r.connected)
+        } catch {
+          releaseObsidian(key, false)
+        }
+      })()
+    },
+    [project.id, releaseObsidian]
+  )
+
   const addSession = useCallback(
     (kind: SessionKind, pendingPrompt?: string, reviewArm?: 'armed') => {
       const key = nextKey.current++
       const title = kind === 'claude' ? claudeTitle(project.name) : 'pwsh'
       const claudeSessionId = kind === 'claude' ? crypto.randomUUID() : undefined
+      const obsidian = kind === 'claude' ? ('checking' as const) : undefined
       setSessions((s) => [
         ...s,
-        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt, reviewArm }
+        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt, reviewArm, obsidian }
       ])
       setCurrent(key)
+      if (obsidian) gateObsidian(key)
     },
-    [project.name, project.path]
+    [project.name, project.path, gateObsidian]
   )
 
   // ---------- Claude: estados, avisos e prompts ----------
@@ -303,13 +344,22 @@ export function ProjectView(props: Props): React.JSX.Element {
 
   /** Sessão do Claude que recebe o "pedir ajuste": a atual, senão a primeira aberta. */
   const adjustSession = (): Session | undefined => {
-    const alive = sessions.filter((s) => s.kind === 'claude' && !s.exited && !s.pending && s.ptyId)
+    // Inclui abas aguardando o Obsidian: o prompt fica guardado até o pty nascer.
+    const alive = sessions.filter((s) => s.kind === 'claude' && !s.exited && !s.pending && (s.ptyId || s.obsidian))
     return alive.find((s) => s.key === current) ?? alive[0]
+  }
+
+  /** Guarda o prompt na aba; o efeito de pendingPrompt cola quando o Claude estiver pronto. */
+  const queuePrompt = (key: number, text: string, arm?: 'armed'): void => {
+    setCurrent(key)
+    setSessions((list) => list.map((x) => (x.key === key ? { ...x, pendingPrompt: text, ...(arm ? { reviewArm: arm } : {}) } : x)))
   }
 
   const sendAdjust = (text: string): void => {
     const s = adjustSession()
-    if (s?.ptyId) pasteAndSubmit(s.ptyId, text)
+    const route = promptRoute(s)
+    if (route === 'paste' && s?.ptyId) pasteAndSubmit(s.ptyId, text)
+    else if (route === 'queue' && s) queuePrompt(s.key, text)
     else addSession('claude', text)
   }
 
@@ -715,11 +765,13 @@ export function ProjectView(props: Props): React.JSX.Element {
       if (request.target === 'new') addSession('claude', request.text, arm)
       else {
         const s = sessions.find((x) => x.claudeSessionId === request.target && !x.exited)
-        if (s?.ptyId) {
+        const route = promptRoute(s)
+        if (route === 'paste' && s?.ptyId) {
           setCurrent(s.key)
           if (arm) setSessions((list) => list.map((x) => (x.key === s.key ? { ...x, reviewArm: arm } : x)))
           pasteAndSubmit(s.ptyId, request.text)
-        } else addSession('claude', request.text, arm)
+        } else if (route === 'queue' && s) queuePrompt(s.key, request.text, arm)
+        else addSession('claude', request.text, arm)
       }
     } else if (request.type === 'openReview') {
       setViewMode('review')
@@ -915,7 +967,10 @@ export function ProjectView(props: Props): React.JSX.Element {
                       <div className="row">
                         <button
                           className="btn btn-primary"
-                          onClick={() => update(s.key, { pending: false, claudeSessionId: crypto.randomUUID(), resume: false })}
+                          onClick={() => {
+                            update(s.key, { pending: false, claudeSessionId: crypto.randomUUID(), resume: false, obsidian: 'checking' })
+                            gateObsidian(s.key)
+                          }}
                         >
                           iniciar sessão
                         </button>
@@ -927,20 +982,31 @@ export function ProjectView(props: Props): React.JSX.Element {
                       <div className="row">
                         <button
                           className="btn btn-primary"
-                          onClick={() =>
+                          onClick={() => {
                             update(
                               s.key,
-                              s.claudeSessionId ? { pending: false, resume: true } : { pending: false, continueConversation: true }
+                              s.claudeSessionId
+                                ? { pending: false, resume: true, obsidian: 'checking' }
+                                : { pending: false, continueConversation: true, obsidian: 'checking' }
                             )
-                          }
+                            gateObsidian(s.key)
+                          }}
                         >
                           continuar conversa
                         </button>
                         <button
                           className="btn"
-                          onClick={() =>
-                            update(s.key, { pending: false, continueConversation: false, resume: false, hadPrompt: false, claudeSessionId: crypto.randomUUID() })
-                          }
+                          onClick={() => {
+                            update(s.key, {
+                              pending: false,
+                              continueConversation: false,
+                              resume: false,
+                              hadPrompt: false,
+                              claudeSessionId: crypto.randomUUID(),
+                              obsidian: 'checking'
+                            })
+                            gateObsidian(s.key)
+                          }}
                         >
                           nova conversa
                         </button>
@@ -952,6 +1018,20 @@ export function ProjectView(props: Props): React.JSX.Element {
                     </>
                   )}
                 </div>
+              ) : s.obsidian === 'waiting' ? (
+                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === current)}>
+                  <span className="label" style={{ color: 'var(--accent)' }}>
+                    aguardando Obsidian…
+                  </span>
+                  <p>O MCP do vault sobe com o Obsidian. A sessão abre sozinha quando ele estiver pronto (até 20 s).</p>
+                  <div className="row">
+                    <button className="btn" onClick={() => releaseObsidian(s.key, true)}>
+                      abrir sem o vault
+                    </button>
+                  </div>
+                </div>
+              ) : s.obsidian === 'checking' ? (
+                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === current)} />
               ) : (
                 <TerminalPane
                   key={s.key}
@@ -1062,6 +1142,7 @@ export function ProjectView(props: Props): React.JSX.Element {
           />
         )}
         {!closingSession && finalizeNote && <Toast message={finalizeNote} onDismiss={dismissFinalizeNote} />}
+        {obsidianNote && <Toast message={OBSIDIAN_NOTE} onDismiss={dismissObsidianNote} />}
         {urlToast && (
           <Toast
             message={`${urlToast.label} ouvindo em ${urlToast.url}`}

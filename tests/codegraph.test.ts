@@ -19,8 +19,9 @@ test('mcpConfigJson', () => {
   })
 })
 
-test('psQuote escapa apóstrofo e mantém espaços', () => {
-  expect(psQuote("C:\Users\O'Neil\App Data\m.json")).toBe("'C:\Users\O''Neil\App Data\m.json'")
+test('psQuote dobra apóstrofo e aspas tipográficas, mantém barras e espaços', () => {
+  expect(psQuote(String.raw`C:\Users\O'Neil\App Data\m.json`)).toBe(String.raw`'C:\Users\O''Neil\App Data\m.json'`)
+  expect(psQuote(String.raw`C:\Users\D‘Ávila’s\‚x‛\m.json`)).toBe(String.raw`'C:\Users\D‘‘Ávila’’s\‚‚x‛‛\m.json'`)
 })
 
 test('claudeArgs injeta --mcp-config só com índice pronto, nunca strict', async () => {
@@ -51,4 +52,17 @@ test('killTreeCommand no Windows mata a árvore (cmd.exe + codegraph)', async ()
   const { killTreeCommand } = await import('../src/main/codegraphCore')
   expect(killTreeCommand(1234, 'win32')).toEqual(['taskkill', ['/T', '/F', '/PID', '1234']])
   expect(killTreeCommand(1234, 'linux')).toBeNull()
+})
+
+test('git dir real: worktree usa o commondir; submódulo usa o próprio gitdir', async () => {
+  const { parseGitdirFile, commonGitDir } = await import('../src/main/codegraphCore')
+  const { resolve } = await import('node:path')
+  const proj = resolve('/repos/app-wt')
+  const wt = parseGitdirFile('gitdir: /repos/app/.git/worktrees/app-wt\n', proj)
+  expect(wt).toBe(resolve('/repos/app/.git/worktrees/app-wt'))
+  expect(commonGitDir(wt!, '../..\n')).toBe(resolve('/repos/app/.git'))
+  const sub = parseGitdirFile('gitdir: ../.git/modules/lib', resolve('/repos/app/lib'))
+  expect(sub).toBe(resolve('/repos/app/.git/modules/lib'))
+  expect(commonGitDir(sub!, null)).toBe(sub)
+  expect(parseGitdirFile('lixo', proj)).toBeNull()
 })

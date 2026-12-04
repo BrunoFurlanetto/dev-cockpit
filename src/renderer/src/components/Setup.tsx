@@ -220,6 +220,7 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
   const [claudeCommand, setClaudeCommand] = useState(initial?.claudeCommand ?? 'claude')
   const [accent, setAccent] = useState(initial?.accent ?? ACCENTS[0])
   const [notifications, setNotifications] = useState(initial?.notifications ?? false)
+  const [autoOpenObsidian, setAutoOpenObsidian] = useState(initial?.autoOpenObsidian ?? true)
   const [cdpEnabled, setCdpEnabled] = useState(initial?.cdpEnabled ?? false)
   const [cdpPort, setCdpPort] = useState(String(initial?.cdpPort ?? 9333))
   const [extensions, setExtensions] = useState<string[]>(initial?.extensions ?? [])
@@ -283,6 +284,7 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
         terminalFontFamily: fontFamily,
         terminalFontSize: fontSize,
         finalizeMessage,
+        autoOpenObsidian,
         shortcuts
       })
       onSaved(cfg)
@@ -329,6 +331,14 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
         </div>
         <span className="field-hint">Opcional. Notas ligadas aos projetos aparecem no painel Vault.</span>
       </div>
+
+      <label className="check-row">
+        <input type="checkbox" checked={autoOpenObsidian} onChange={(e) => setAutoOpenObsidian(e.target.checked)} />
+        <span>
+          Abrir o Obsidian automaticamente
+          <span className="field-hint"> · ao iniciar o cockpit e antes de cada sessão do Claude, se o MCP do vault estiver fora do ar</span>
+        </span>
+      </label>
 
       <div className="field">
         <span className="label">Comando do Claude Code</span>

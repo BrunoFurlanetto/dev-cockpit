@@ -14,7 +14,8 @@ import type {
   VaultNote,
   VaultSummary,
   ClaudeSessionState,
-  GraphStatus
+  GraphStatus,
+  ObsidianStatus
 } from '@shared/ipc'
 import { TitleBar } from './components/TitleBar'
 import { Setup, type Section } from './components/Setup'
@@ -96,6 +97,47 @@ function GraphLabel({ projectId, onInstall, onAgents }: { projectId: string; onI
           </button>
         </>
       )}
+    </span>
+  )
+}
+
+/** Estado do MCP do Obsidian no rodapé; some quando não há servidor `obsidian` local configurado. */
+function VaultMcpLabel({ projectId }: { projectId: string }): React.JSX.Element | null {
+  const [status, setStatus] = useState<ObsidianStatus | null>(null)
+  const refresh = useCallback(() => {
+    void window.cockpit.obsidian
+      .status(projectId)
+      .then(setStatus)
+      .catch(() => setStatus(null))
+  }, [projectId])
+  useEffect(() => {
+    setStatus(null)
+    refresh()
+    const timer = setInterval(() => {
+      if (document.hasFocus()) refresh()
+    }, 10_000)
+    window.addEventListener('focus', refresh)
+    const off = window.cockpit.obsidian.onChanged(refresh)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      off()
+    }
+  }, [refresh])
+  if (!status?.configured) return null
+  if (status.connected) return <span>vault MCP ● conectado</span>
+  return (
+    <span>
+      vault MCP ○ desligado ·{' '}
+      <button
+        className="statusbar-link"
+        onClick={() => {
+          window.cockpit.obsidian.open()
+          setTimeout(refresh, 3000)
+        }}
+      >
+        abrir Obsidian
+      </button>
     </span>
   )
 }
@@ -687,6 +729,7 @@ export function App(): React.JSX.Element {
             )}
             <span>{activeProject.path}</span>
             <span className="spacer" />
+            <VaultMcpLabel projectId={activeProject.id} />
             <GraphLabel
               projectId={activeProject.id}
               onInstall={() => {

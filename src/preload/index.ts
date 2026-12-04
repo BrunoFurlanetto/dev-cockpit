@@ -123,6 +123,12 @@ const api: CockpitApi = {
     reindex: (id) => ipcRenderer.invoke(IPC.graphReindex, id),
     onChanged: (cb) => subscribe<[GraphStatus]>(IPC.graphChanged, cb)
   },
+  obsidian: {
+    status: (id) => ipcRenderer.invoke(IPC.obsidianStatus, id),
+    open: () => ipcRenderer.send(IPC.obsidianOpen),
+    waitReady: (id, ms) => ipcRenderer.invoke(IPC.obsidianWaitReady, id, ms),
+    onChanged: (cb) => subscribe<[]>(IPC.obsidianChanged, cb)
+  },
   agents: {
     scan: (id) => ipcRenderer.invoke(IPC.agentsScan, id),
     apply: (id, paths) => ipcRenderer.invoke(IPC.agentsApply, id, paths),

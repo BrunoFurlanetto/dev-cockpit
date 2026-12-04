@@ -1,5 +1,5 @@
 // Partes puras da consulta de PRs (sem electron): remote, credencial, GraphQL e normalização.
-import type { PrComment, PrErrorKind, PrReview, PrReviewThread, PullRequestDetail, PullRequestSummary } from '@shared/ipc'
+import type { PrComment, PrErrorKind, PrReview, PrReviewThread, PullRequestDetail, PullRequestList, PullRequestSummary } from '@shared/ipc'
 
 export class GithubError extends Error {
   constructor(
@@ -100,9 +100,10 @@ function repository(json: Json): Json {
 
 const comment = (c: Json): PrComment => ({ id: str(c?.id), author: login(c?.author), body: str(c?.body), createdAt: str(c?.createdAt), url: str(c?.url) })
 
-export function normalizePrList(json: Json): PullRequestSummary[] {
-  const nodes: Json[] = repository(json)?.pullRequests?.nodes ?? []
-  return nodes.map((n) => ({
+export function normalizePrList(json: Json): PullRequestList {
+  const prs = repository(json)?.pullRequests
+  const nodes: Json[] = prs?.nodes ?? []
+  const items = nodes.map((n) => ({
     number: Number(n.number),
     title: str(n.title),
     url: str(n.url),
@@ -113,6 +114,7 @@ export function normalizePrList(json: Json): PullRequestSummary[] {
     author: login(n.author),
     commentCount: Number(n.comments?.totalCount ?? 0) + Number(n.reviewThreads?.totalCount ?? 0)
   }))
+  return { items, hasMore: Boolean(prs?.pageInfo?.hasNextPage) }
 }
 
 export function normalizePrDetail(json: Json): PullRequestDetail {

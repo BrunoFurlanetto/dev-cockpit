@@ -3,7 +3,7 @@ import { existsSync, promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { GraphStatus } from '@shared/ipc'
-import { addExcludeLine, indexPlan, killTreeCommand, mcpConfigJson, READY_MARKER } from './codegraphCore'
+import { addExcludeLine, commonGitDir, indexPlan, killTreeCommand, mcpConfigJson, parseGitdirFile, READY_MARKER } from './codegraphCore'
 
 /**
  * Grafo do codebase via CodeGraph: detecta o CLI, indexa o projeto ao abrir
@@ -18,6 +18,8 @@ const VERSION_TIMEOUT_MS = 10_000
 const INDEX_TIMEOUT_MS = 15 * 60_000
 
 let available: boolean | null = null
+/** Checagem `--version` em andamento (compartilhada: boot, status e sessões esperam a mesma). */
+let checking: Promise<boolean> | null = null
 let mcpPath = ''
 const statuses = new Map<string, GraphStatus>()
 const indexing = new Set<string>()
@@ -70,14 +72,18 @@ export async function initCodegraph(onChange: (s: GraphStatus) => void): Promise
   mcpPath = join(app.getPath('userData'), 'cockpit-mcp.json')
   const json = process.platform === 'win32' ? mcpConfigJson('cmd', ['/c', 'codegraph']) : mcpConfigJson('codegraph')
   await fs.writeFile(mcpPath, json, 'utf8')
-  await codegraphAvailable(true)
+  // Sem await: a janela não espera o `codegraph --version` (até 10 s).
+  void codegraphAvailable(true)
 }
 
-export async function codegraphAvailable(refresh = false): Promise<boolean> {
-  if (available !== null && !refresh) return available
-  const r = await run(['--version'], app.getPath('userData'), VERSION_TIMEOUT_MS)
-  available = r.code === 0
-  return available
+export function codegraphAvailable(refresh = false): Promise<boolean> {
+  if (checking) return checking
+  if (available !== null && !refresh) return Promise.resolve(available)
+  checking = run(['--version'], app.getPath('userData'), VERSION_TIMEOUT_MS)
+    .then((r) => (available = r.code === 0))
+    .catch(() => (available = false))
+    .finally(() => (checking = null))
+  return checking
 }
 
 /** Caminho do JSON MCP se o CLI existe e o projeto tem índice pronto; senão null (sessão abre sem grafo). */
@@ -90,9 +96,21 @@ export function graphStatus(projectId: string): GraphStatus {
   return statuses.get(projectId) ?? { projectId, state: available ? 'ready' : 'not-installed' }
 }
 
+/** Diretório git onde fica `info/exclude`; worktree e submódulo têm `.git` como arquivo. Null se não resolver. */
+async function excludeGitDir(cwd: string): Promise<string | null> {
+  const dotGit = join(cwd, '.git')
+  const stat = await fs.stat(dotGit).catch(() => null)
+  if (!stat) return null
+  if (stat.isDirectory()) return dotGit
+  const gitDir = parseGitdirFile(await fs.readFile(dotGit, 'utf8'), cwd)
+  if (!gitDir || !existsSync(gitDir)) return null
+  const commondir = await fs.readFile(join(gitDir, 'commondir'), 'utf8').catch(() => null)
+  return commonGitDir(gitDir, commondir)
+}
+
 async function ensureExclude(cwd: string): Promise<void> {
-  const gitDir = join(cwd, '.git')
-  if (!existsSync(gitDir)) return
+  const gitDir = await excludeGitDir(cwd)
+  if (!gitDir) return
   const file = join(gitDir, 'info', 'exclude')
   let text = ''
   try {
@@ -128,11 +146,8 @@ export async function ensureIndex(projectId: string, cwd: string): Promise<Graph
   if (indexing.has(cwd)) return graphStatus(projectId)
   const plan = indexPlan(existsSync(join(cwd, '.codegraph')), existsSync(join(cwd, '.codegraph', READY_MARKER)))
   if (!plan) return setStatus({ projectId, state: 'ready' })
-  try {
-    await ensureExclude(cwd)
-  } catch (err) {
-    return setStatus({ projectId, state: 'error', message: `não foi possível editar .git/info/exclude: ${String(err)}` })
-  }
+  // Sem exclude o índice segue: o `init` já grava `.codegraph/.gitignore`.
+  await ensureExclude(cwd).catch(() => undefined)
   return runIndex(projectId, cwd, plan)
 }
 

@@ -40,6 +40,12 @@ let settingsPath = ''
 const sessions = new Map<string, Tracked>()
 let notify: ((s: ClaudeSessionState) => void) | null = null
 let idleTimer: NodeJS.Timeout | null = null
+let onModel: ((modelId: string) => void) | null = null
+
+/** Modelo ativo visto numa sessão (SessionStart.model ou PostModelSwitch.to_model). */
+export function onModelSeen(cb: (modelId: string) => void): void {
+  onModel = cb
+}
 
 export function isSessionId(v: unknown): v is string {
   return typeof v === 'string' && UUID.test(v)
@@ -80,6 +86,8 @@ function handleHook(payload: Record<string, unknown>): void {
   if (!isSessionId(sessionId) || typeof event !== 'string') return
   const t = track(sessionId)
   t.hooked = true
+  const model = event === 'SessionStart' ? payload['model'] : event === 'PostModelSwitch' ? payload['to_model'] : undefined
+  if (typeof model === 'string' && model.length < 100) onModel?.(model)
   switch (event) {
     case 'SessionStart':
       setState(t, t.state === 'starting' ? 'idle' : t.state, { ready: true })
@@ -157,6 +165,7 @@ function hookSettings(): object {
       SessionStart: entry,
       UserPromptSubmit: entry,
       Stop: entry,
+      PostModelSwitch: entry,
       Notification: [{ matcher: '', hooks: [{ type: 'command', command, timeout: 5 }] }]
     }
   }

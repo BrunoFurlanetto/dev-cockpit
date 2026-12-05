@@ -1,5 +1,6 @@
 // Tipos e canais compartilhados entre main, preload e renderer.
 import type { ShortcutMap } from './shortcuts'
+import type { ModelPatch, NewestModels } from './models'
 
 export interface AppConfig {
   projectsDir: string
@@ -77,6 +78,8 @@ export interface PtyCreateOptions {
   resume?: boolean
   /** Só para kind 'command'. */
   commandId?: CommandId
+  /** Só Claude: a sessão inteira roda como este agente (`--agent`). O main confere se ele existe. */
+  agent?: string
 }
 
 export interface PtyCreated {
@@ -99,6 +102,8 @@ export interface SavedTerminal {
   sessionId?: string
   /** A conversa recebeu ao menos um prompt (só então dá para retomar). */
   hadPrompt?: boolean
+  /** Agente da sessão (`--agent`), repetido ao retomar. */
+  agent?: string
 }
 
 export interface SavedSession {
@@ -473,6 +478,11 @@ export const IPC = {
   agentsScan: 'agents:scan',
   agentsApply: 'agents:apply',
   agentsUndo: 'agents:undo',
+  agentsList: 'agents:list',
+  agentModels: 'agents:models',
+  agentModelsApply: 'agents:models-apply',
+  agentModelsSnooze: 'agents:models-snooze',
+  agentModelsChanged: 'agents:models-changed',
   prList: 'pr:list',
   prDetail: 'pr:detail',
   githubSetToken: 'github:set-token',
@@ -498,6 +508,28 @@ export type ToolsPatch =
   | { kind: 'has-access' }
   /** Formato que não dá para editar com segurança. */
   | { kind: 'manual' }
+
+/** Agente disponível no seletor (arquivos de ~/.claude/agents e <projeto>/.claude/agents). */
+export interface AgentInfo {
+  name: string
+  description: string
+  scope: 'user' | 'project'
+}
+
+/** Agente fixado num Opus/Sonnet antigo (por ID); a troca é para o alias. */
+export interface AgentModelItem {
+  path: string
+  name: string
+  scope: 'user' | 'project'
+  patch: ModelPatch
+}
+
+export interface AgentModelNotice {
+  items: AgentModelItem[]
+  /** Aviso escondido até (ms); 0 = nunca adiado. */
+  snoozedUntil: number
+  newest: NewestModels
+}
 
 /** Agente que ainda não enxerga o CodeGraph (lista de ferramentas fechada). */
 export interface AgentToolsItem {
@@ -688,6 +720,16 @@ export interface CockpitApi {
     apply(projectId: string | null, paths: string[]): Promise<{ applied: number; skipped: string[] }>
     /** Restaura os arquivos da última liberação. */
     undo(): Promise<{ restored: number }>
+    /** Agentes para o seletor (usuário + projeto). */
+    list(projectId: string | null): Promise<AgentInfo[]>
+    /** Agentes fixados num Opus/Sonnet antigo e o estado do aviso. */
+    models(projectId: string | null): Promise<AgentModelNotice>
+    /** Troca `model:` pelo alias (com backup; "desfazer" restaura). */
+    applyModels(projectId: string | null, paths: string[]): Promise<{ applied: number; skipped: string[] }>
+    /** Esconde o aviso por 7 dias; devolve até quando. */
+    snoozeModels(): Promise<number>
+    /** Um modelo mais novo apareceu numa sessão: vale reconferir os agentes. */
+    onModelsChanged(cb: () => void): () => void
   }
   prs: {
     list(projectId: string): Promise<PrResult<PullRequestList>>

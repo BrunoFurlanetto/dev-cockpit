@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/version-1.3.0-5EE1F0?style=flat-square&labelColor=0B1016" alt="Version 1.3.0" />
+  <img src="https://img.shields.io/badge/version-1.4.0-5EE1F0?style=flat-square&labelColor=0B1016" alt="Version 1.4.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5EE1F0?style=flat-square&labelColor=0B1016" alt="Platform: Windows 10 | 11" />
   <a href="https://github.com/BrunoFurlanetto/dev-cockpit/commits/main"><img src="https://img.shields.io/github/last-commit/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="Last commit" /></a>
 </p>
@@ -32,7 +32,9 @@
 - **Commands** — detected from `manage.py`, `package.json` scripts, `Makefile` targets and `docker-compose.yml`, plus your own custom commands. Each runs in its own tab with running/stopped state; when a dev server starts listening, the cockpit offers to open the URL.
 - **Docker** — the containers of the current project (matched by Compose labels) with status, ports, CPU, memory, start/stop/restart, live logs and `compose up/down`.
 - **Vault** — the Obsidian notes linked to the project (`projeto:` in the frontmatter, the project folder or a mention), file tree, search, rendered notes with wikilinks, tags and clickable checklists, live reload and "open in Obsidian".
-- **Implement with Claude** — turns a vault note into an editable prompt (plan first or implement directly), sends it to a new or existing Claude session and keeps a per-note history.
+- **Agent picker** — pick one of your Claude Code agents (`~/.claude/agents` and the project's `.claude/agents`) for a new tab, so the whole session runs as it (`claude --agent`, kept when the tab is resumed), or mention an agent in the next message (`@"name (agent)"`) so Claude hands just that task to it. Also available in the Implement with Claude dialog.
+- **Outdated agent models** — a bar at the top flags agents pinned to an older Opus or Sonnet model ID. Review the list, pick which ones switch `model:` to the family alias (`opus` / `sonnet`, which always tracks the newest), with a backup and undo, or hide the warning for 7 days. The newest version starts from a built-in baseline and is updated from the model seen in your sessions.
+- **Implement with Claude** — turns a vault note into an editable prompt (plan first or implement directly), sends it to a new or existing Claude session (optionally as an agent) and keeps a per-note history.
 - **"Claude is waiting for you"** — Claude Code hooks tell the cockpit when a session finishes or asks for approval: amber dot on the project tab, `AGUARDANDO` badge on the terminal tab and an optional Windows notification.
 - **Git review** — changed files with include/exclude, unified or side-by-side diff, discard (new files go to the Recycle Bin), commit or commit and push, a commit message suggested by `claude -p`, the last test result and "ask for changes" sent to the Claude session.
 - **Browser window** — a separate window (move it to your second monitor) with tabs, DevTools docked at the bottom, an isolated profile, "open in Chrome", unpacked Chrome extensions and optional Chrome DevTools Protocol access so Claude Code can drive it through the Playwright MCP.

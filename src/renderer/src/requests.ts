@@ -8,7 +8,8 @@ export type ProjectRequest =
   | { nonce: number; type: 'togglePanels' }
   | { nonce: number; type: 'note'; path: string }
   /** target: 'new' ou o id da conversa do Claude. */
-  | { nonce: number; type: 'prompt'; target: string; text: string; openReview?: boolean }
+  /** agent: só com target 'new' — a sessão nova roda como esse agente (`--agent`). */
+  | { nonce: number; type: 'prompt'; target: string; text: string; openReview?: boolean; agent?: string }
   | { nonce: number; type: 'openReview' }
   | { nonce: number; type: 'toggleReview' }
   | { nonce: number; type: 'focusSession'; sessionId: string }

@@ -7,6 +7,8 @@ import {
   type PromptHistoryEntry,
   type TodoItem
 } from '@shared/ipc'
+import { isAgentName } from '@shared/agents'
+import { BASELINE_NEWEST, mergeSeen, type NewestModels } from '@shared/models'
 
 export interface WindowState {
   x?: number
@@ -32,6 +34,10 @@ interface StateSchema {
   browser: SavedBrowser | null
   /** To-do por projeto. */
   todos: Record<string, TodoItem[]>
+  /** Versões mais novas de Opus/Sonnet vistas nas sessões. */
+  seenModels: NewestModels | null
+  /** Aviso de modelo antigo nos agentes escondido até (ms). */
+  modelNoticeSnoozedUntil: number
 }
 
 export interface SavedBrowser {
@@ -53,7 +59,7 @@ let instance: Store<StateSchema> | null = null
 function store(): Store<StateSchema> {
   instance ??= new Store<StateSchema>({
     name: 'state',
-    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null, todos: {} }
+    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null, todos: {}, seenModels: null, modelNoticeSnoozedUntil: 0 }
   })
   return instance
 }
@@ -66,6 +72,37 @@ const isId = (v: unknown): v is string =>
 const clamp = (n: unknown, min: number, max: number, fallback: number): number => {
   const x = Number(n)
   return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : fallback
+}
+
+// ---------- Modelos dos agentes ----------
+
+/** Mais novo entre a base embutida e o que já foi visto nas sessões. */
+export function getNewestModels(): NewestModels {
+  const seen = store().get('seenModels')
+  let n = BASELINE_NEWEST
+  if (seen) for (const f of ['opus', 'sonnet'] as const) n = mergeSeen(n, `claude-${f}-${seen[f][0]}-${seen[f][1]}`)
+  return n
+}
+
+/** Registra o modelo de uma sessão; true se for mais novo que tudo que já se conhecia. */
+export function noteModelSeen(modelId: string): boolean {
+  const cur = getNewestModels()
+  const next = mergeSeen(cur, modelId)
+  if (next === cur) return false
+  store().set('seenModels', next)
+  return true
+}
+
+export const MODEL_NOTICE_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000
+
+export function getModelSnooze(): number {
+  return Number(store().get('modelNoticeSnoozedUntil')) || 0
+}
+
+export function snoozeModelNotice(): number {
+  const until = Date.now() + MODEL_NOTICE_SNOOZE_MS
+  store().set('modelNoticeSnoozedUntil', until)
+  return until
 }
 
 // ---------- Sessão ----------
@@ -89,6 +126,7 @@ export function sanitizeSession(input: unknown): SavedSession | null {
             out.sessionId = t.sessionId
             out.hadPrompt = Boolean(t.hadPrompt)
           }
+          if (t.kind === 'claude' && isAgentName(t.agent)) out.agent = t.agent
           return out
         })
     }

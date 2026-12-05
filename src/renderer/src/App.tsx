@@ -23,6 +23,7 @@ import { Home } from './components/Home'
 import { ProjectView, type ClaudeTab } from './components/ProjectView'
 import type { PromptSource } from './prPrompt'
 import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './components/PromptDialog'
+import { ModelNotice } from './components/ModelNotice'
 import { Toast } from './components/Toast'
 import { Palette, type PaletteItem } from './components/Palette'
 import type { ProjectRequest, ProjectRequestBody } from './requests'
@@ -450,7 +451,7 @@ export function App(): React.JSX.Element {
     }))
   }
 
-  const sendPrompt = (projectId: string, target: PromptTarget, text: string, openReview: boolean): void => {
+  const sendPrompt = (projectId: string, target: PromptTarget, text: string, openReview: boolean, sessionAgent?: string): void => {
     const isOpen = openTabs.some((t) => t.id === projectId)
     setSettingsOpen(false)
     if (!isOpen) {
@@ -459,11 +460,11 @@ export function App(): React.JSX.Element {
       // Abre sem a sessão automática: a sessão nova recebe o prompt.
       restoreInfo.current[projectId] = { terminals: [] }
       openProject(p)
-      sendRequest(projectId, { type: 'prompt', target: 'new', text, openReview })
+      sendRequest(projectId, { type: 'prompt', target: 'new', text, openReview, agent: sessionAgent })
       return
     }
     setActive(projectId)
-    sendRequest(projectId, { type: 'prompt', target, text, openReview })
+    sendRequest(projectId, { type: 'prompt', target, text, openReview, agent: target === 'new' ? sessionAgent : undefined })
   }
 
   // Atalhos globais (configuráveis), tratados num único lugar. Funcionam inclusive com o foco no terminal.
@@ -612,6 +613,8 @@ export function App(): React.JSX.Element {
         waiting={waitingProjects}
         paletteCombo={formatCombo(shortcuts.palette)}
       />
+
+      {screen === 'main' && <ModelNotice projectId={openTabs.find((t) => t.id === active)?.id ?? null} />}
 
       <div className="app-body">
         {showSetup && (

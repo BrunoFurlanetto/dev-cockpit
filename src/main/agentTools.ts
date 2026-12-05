@@ -1,8 +1,9 @@
 import { existsSync, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { app } from 'electron'
-import type { AgentToolsItem, ToolsPatch } from '@shared/ipc'
+import type { AgentInfo, AgentToolsItem, ToolsPatch } from '@shared/ipc'
+import { parseAgentMeta } from '@shared/agents'
 import { applyToolsPatch, decodeUtf8Exact, planToolsPatch } from './agentToolsCore'
 
 /**
@@ -34,6 +35,22 @@ async function agentFiles(cwd: string | null): Promise<{ path: string; scope: 'u
     for (const n of names) if (n.toLowerCase().endsWith('.md')) out.push({ path: join(dir, n), scope })
   }
   return out
+}
+
+/** Agentes do usuário e do projeto para o seletor (o do projeto vence em nome repetido), em ordem alfabética. */
+export async function listAgents(cwd: string | null): Promise<AgentInfo[]> {
+  const byName = new Map<string, AgentInfo>()
+  for (const f of await agentFiles(cwd)) {
+    let text: string
+    try {
+      text = await fs.readFile(f.path, 'utf8')
+    } catch {
+      continue
+    }
+    const meta = parseAgentMeta(text, basename(f.path))
+    if (meta && (f.scope === 'project' || !byName.has(meta.name))) byName.set(meta.name, { ...meta, scope: f.scope })
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
 }
 
 export async function scanAgents(cwd: string | null): Promise<AgentToolsItem[]> {

@@ -15,8 +15,10 @@ import {
   type ClaudeState,
   type GitStatus,
   type TestResult,
-  type PullRequestDetail
+  type PullRequestDetail,
+  type AgentInfo
 } from '@shared/ipc'
+import { agentMention } from '@shared/agents'
 import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon, PrIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
@@ -61,6 +63,10 @@ interface Session {
   finalize?: FinalizePhase
   /** Esperando o MCP do Obsidian antes de criar o pty (só Claude). Com valor, o terminal não é montado. */
   obsidian?: 'checking' | 'waiting'
+  /** Agente da sessão inteira (`--agent`). */
+  agent?: string
+  /** Muda para devolver o foco ao terminal. */
+  focusNonce?: number
 }
 
 /** Espera máxima pelo MCP do Obsidian antes de abrir a sessão mesmo assim. */
@@ -119,8 +125,9 @@ const MIN_RIGHT = 280
 const SPLIT = 14 // espaço entre painéis = área de arraste
 const COLLAPSED_H = 40
 
-function claudeTitle(name: string): string {
-  return `claude · ${name}`
+/** Com agente, a aba mostra só ele; o nome completo fica no tooltip. */
+function claudeTitle(name: string, agent?: string): string {
+  return agent ? `claude · @${agent}` : `claude · ${name}`
 }
 
 export function ProjectView(props: Props): React.JSX.Element {
@@ -167,13 +174,14 @@ export function ProjectView(props: Props): React.JSX.Element {
     (initialTerminals ?? []).map((t) => ({
       key: nextKey.current++,
       kind: t.kind,
-      title: t.kind === 'claude' ? claudeTitle(project.name) : 'pwsh',
+      title: t.kind === 'claude' ? claudeTitle(project.name, t.agent) : 'pwsh',
       cwd: project.path,
       exited: false,
       pending: t.kind === 'claude',
       continueConversation: false,
       claudeSessionId: t.kind === 'claude' ? t.sessionId : undefined,
-      hadPrompt: t.kind === 'claude' ? Boolean(t.hadPrompt) : undefined
+      hadPrompt: t.kind === 'claude' ? Boolean(t.hadPrompt) : undefined,
+      agent: t.kind === 'claude' ? t.agent : undefined
     }))
   )
   const [current, setCurrent] = useState<number | null>(() => {
@@ -215,20 +223,44 @@ export function ProjectView(props: Props): React.JSX.Element {
   )
 
   const addSession = useCallback(
-    (kind: SessionKind, pendingPrompt?: string, reviewArm?: 'armed') => {
+    (kind: SessionKind, pendingPrompt?: string, reviewArm?: 'armed', agent?: string) => {
       const key = nextKey.current++
-      const title = kind === 'claude' ? claudeTitle(project.name) : 'pwsh'
+      if (kind !== 'claude') agent = undefined
+      const title = kind === 'claude' ? claudeTitle(project.name, agent) : 'pwsh'
       const claudeSessionId = kind === 'claude' ? crypto.randomUUID() : undefined
       const obsidian = kind === 'claude' ? ('checking' as const) : undefined
       setSessions((s) => [
         ...s,
-        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt, reviewArm, obsidian }
+        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt, reviewArm, obsidian, agent }
       ])
       setCurrent(key)
       if (obsidian) gateObsidian(key)
     },
     [project.name, project.path, gateObsidian]
   )
+
+  // ---------- Seletor de agente ----------
+
+  const [agents, setAgents] = useState<AgentInfo[]>([])
+  /** Agente das próximas sessões do Claude ('' = padrão). */
+  const [newAgent, setNewAgent] = useState('')
+  const refreshAgents = useCallback(() => {
+    void window.cockpit.agents.list(project.id).then(setAgents, () => setAgents([]))
+  }, [project.id])
+  useEffect(refreshAgents, [refreshAgents])
+  // Agente apagado do disco: volta para o padrão.
+  useEffect(() => {
+    if (newAgent && !agents.some((a) => a.name === newAgent)) setNewAgent('')
+  }, [agents, newAgent])
+
+  const newClaude = useCallback(() => addSession('claude', undefined, undefined, newAgent || undefined), [addSession, newAgent])
+
+  /** Insere a menção no input do Claude (sem Enter) e devolve o foco ao terminal. */
+  const insertMention = (s: Session, name: string): void => {
+    if (!s.ptyId) return
+    window.cockpit.pty.write(s.ptyId, `[200~${agentMention(name)}[201~`)
+    update(s.key, { focusNonce: Date.now() })
+  }
 
   // ---------- Claude: estados, avisos e prompts ----------
 
@@ -629,7 +661,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     sessionsCb.current(
       alive.map((s) =>
         s.kind === 'claude' && s.claudeSessionId
-          ? { kind: 'claude' as const, sessionId: s.claudeSessionId, hadPrompt: Boolean(s.hadPrompt) }
+          ? { kind: 'claude' as const, sessionId: s.claudeSessionId, hadPrompt: Boolean(s.hadPrompt), ...(s.agent ? { agent: s.agent } : {}) }
           : { kind: s.kind as SavedTerminal['kind'] }
       ),
       Math.max(0, idx)
@@ -751,7 +783,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     if (request.type === 'command') {
       const c = commands.find((x) => x.id === request.commandId)
       runCommand(request.commandId, c?.label)
-    } else if (request.type === 'claude') addSession('claude')
+    } else if (request.type === 'claude') newClaude()
     else if (request.type === 'finalize') startFinalize(current)
     else if (request.type === 'shellCommand') addSession('shell', request.text)
     else if (request.type === 'shell') addSession('shell')
@@ -762,7 +794,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     } else if (request.type === 'prompt') {
       const arm = request.openReview ? ('armed' as const) : undefined
       setViewMode('workspace')
-      if (request.target === 'new') addSession('claude', request.text, arm)
+      if (request.target === 'new') addSession('claude', request.text, arm, request.agent)
       else {
         const s = sessions.find((x) => x.claudeSessionId === request.target && !x.exited)
         const route = promptRoute(s)
@@ -781,7 +813,7 @@ export function ProjectView(props: Props): React.JSX.Element {
       const s = sessions.find((x) => x.claudeSessionId === request.sessionId)
       if (s) setCurrent(s.key)
     }
-  }, [request, commands, runCommand, addSession, setLayout, layout.rightHidden])
+  }, [request, commands, runCommand, addSession, newClaude, setLayout, layout.rightHidden])
 
   return (
     <>
@@ -867,6 +899,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                   role="tab"
                   aria-selected={s.key === current}
                   className={`session-tab ${s.key === current ? 'active' : ''} ${s.exited ? 'exited' : ''}`}
+                  title={s.agent ? `claude · ${project.name} · @${s.agent} (sessão inteira como o agente)` : undefined}
                   onClick={() => setCurrent(s.key)}
                   onAuxClick={(e) => e.button === 1 && closeSession(s.key)}
                 >
@@ -903,12 +936,51 @@ export function ProjectView(props: Props): React.JSX.Element {
                 </button>
               ))}
             </div>
-            <button className="new-session" onClick={() => addSession('claude')} title={`Nova sessão do Claude (${formatCombo(shortcuts.newClaude)})`}>
+            <button
+              className="new-session"
+              onClick={newClaude}
+              title={`Nova sessão do Claude${newAgent ? ` como @${newAgent}` : ''} (${formatCombo(shortcuts.newClaude)})`}
+            >
               + claude
             </button>
+            {agents.length > 0 && (
+              <select
+                className={`agent-select ${newAgent ? 'on' : ''}`}
+                aria-label="Agente das novas sessões do Claude"
+                title="Agente das novas sessões do Claude: a sessão inteira roda como ele (--agent)"
+                value={newAgent}
+                onMouseDown={refreshAgents}
+                onChange={(e) => setNewAgent(e.target.value)}
+              >
+                <option value="">agente: padrão</option>
+                {agents.map((a) => (
+                  <option key={a.name} value={a.name} title={a.description || undefined}>
+                    @{a.name}
+                    {a.scope === 'project' ? ' (projeto)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
             <button className="new-session" onClick={() => addSession('shell')} title="Novo PowerShell">
               + pwsh
             </button>
+            {currentSession?.kind === 'claude' && !currentSession.exited && currentSession.ptyId && agents.length > 0 && (
+              <select
+                className="agent-select"
+                aria-label="Mencionar agente na mensagem"
+                title="Mencionar um agente na próxima mensagem: o Claude delega só essa tarefa a ele (@agente)"
+                value=""
+                onMouseDown={refreshAgents}
+                onChange={(e) => e.target.value && insertMention(currentSession, e.target.value)}
+              >
+                <option value="">@ mencionar</option>
+                {agents.map((a) => (
+                  <option key={a.name} value={a.name} title={a.description || undefined}>
+                    @{a.name}
+                  </option>
+                ))}
+              </select>
+            )}
             {currentSession?.kind === 'claude' && !currentSession.exited && (
               <button
                 className="new-session"
@@ -1041,6 +1113,8 @@ export function ProjectView(props: Props): React.JSX.Element {
                   claudeSessionId={s.claudeSessionId}
                   resume={s.resume}
                   commandId={s.commandId}
+                  agent={s.agent}
+                  focusNonce={s.focusNonce}
                   accent={accent}
                   fontFamily={terminalFont.family}
                   fontSize={terminalFont.size}
@@ -1059,7 +1133,7 @@ export function ProjectView(props: Props): React.JSX.Element {
               <div className="terminal-empty">
                 <span>Nenhuma sessão aberta.</span>
                 <div className="row">
-                  <button className="btn" onClick={() => addSession('claude')}>
+                  <button className="btn" onClick={newClaude}>
                     nova sessão do Claude
                   </button>
                   <button className="btn" onClick={() => addSession('shell')}>

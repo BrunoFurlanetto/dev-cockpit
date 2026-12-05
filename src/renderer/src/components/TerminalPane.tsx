@@ -14,6 +14,10 @@ interface Props {
   claudeSessionId?: string
   resume?: boolean
   commandId?: CommandId
+  /** Só Claude: agente da sessão (`--agent`). */
+  agent?: string
+  /** Muda para devolver o foco ao terminal (ex.: depois de inserir uma menção). */
+  focusNonce?: number
   visible: boolean
   accent: string
   /** '' = JetBrains Mono embutida. */
@@ -62,7 +66,7 @@ function themeFor(accent: string): ITheme {
   }
 }
 
-export function TerminalPane({ projectId, kind, continueConversation, claudeSessionId, resume, commandId, visible, accent, fontFamily, fontSize, onCreated, onExit, onError, onUserInput }: Props): React.JSX.Element {
+export function TerminalPane({ projectId, kind, continueConversation, claudeSessionId, resume, commandId, agent, focusNonce, visible, accent, fontFamily, fontSize, onCreated, onExit, onError, onUserInput }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -139,7 +143,7 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
     let detach: (() => void) | null = null
 
     window.cockpit.pty
-      .create({ projectId, kind, cols: term.cols, rows: term.rows, continueConversation, claudeSessionId, resume, commandId })
+      .create({ projectId, kind, cols: term.cols, rows: term.rows, continueConversation, claudeSessionId, resume, commandId, agent })
       .then((info) => {
         if (disposed) {
           window.cockpit.pty.kill(info.id)
@@ -205,6 +209,10 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
     })
     return () => cancelAnimationFrame(raf)
   }, [visible])
+
+  useEffect(() => {
+    if (focusNonce) termRef.current?.focus()
+  }, [focusNonce])
 
   useEffect(() => {
     if (termRef.current) termRef.current.options.theme = themeFor(accent)

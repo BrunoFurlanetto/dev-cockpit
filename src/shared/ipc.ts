@@ -77,6 +77,8 @@ export interface PtyCreateOptions {
   resume?: boolean
   /** Só para kind 'command'. */
   commandId?: CommandId
+  /** Só Claude: a sessão inteira roda como este agente (`--agent`). O main confere se ele existe. */
+  agent?: string
 }
 
 export interface PtyCreated {
@@ -99,6 +101,8 @@ export interface SavedTerminal {
   sessionId?: string
   /** A conversa recebeu ao menos um prompt (só então dá para retomar). */
   hadPrompt?: boolean
+  /** Agente da sessão (`--agent`), repetido ao retomar. */
+  agent?: string
 }
 
 export interface SavedSession {
@@ -473,6 +477,7 @@ export const IPC = {
   agentsScan: 'agents:scan',
   agentsApply: 'agents:apply',
   agentsUndo: 'agents:undo',
+  agentsList: 'agents:list',
   prList: 'pr:list',
   prDetail: 'pr:detail',
   githubSetToken: 'github:set-token',
@@ -498,6 +503,13 @@ export type ToolsPatch =
   | { kind: 'has-access' }
   /** Formato que não dá para editar com segurança. */
   | { kind: 'manual' }
+
+/** Agente disponível no seletor (arquivos de ~/.claude/agents e <projeto>/.claude/agents). */
+export interface AgentInfo {
+  name: string
+  description: string
+  scope: 'user' | 'project'
+}
 
 /** Agente que ainda não enxerga o CodeGraph (lista de ferramentas fechada). */
 export interface AgentToolsItem {
@@ -688,6 +700,8 @@ export interface CockpitApi {
     apply(projectId: string | null, paths: string[]): Promise<{ applied: number; skipped: string[] }>
     /** Restaura os arquivos da última liberação. */
     undo(): Promise<{ restored: number }>
+    /** Agentes para o seletor (usuário + projeto). */
+    list(projectId: string | null): Promise<AgentInfo[]>
   }
   prs: {
     list(projectId: string): Promise<PrResult<PullRequestList>>

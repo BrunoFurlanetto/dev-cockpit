@@ -132,7 +132,8 @@ const api: CockpitApi = {
   agents: {
     scan: (id) => ipcRenderer.invoke(IPC.agentsScan, id),
     apply: (id, paths) => ipcRenderer.invoke(IPC.agentsApply, id, paths),
-    undo: () => ipcRenderer.invoke(IPC.agentsUndo)
+    undo: () => ipcRenderer.invoke(IPC.agentsUndo),
+    list: (id) => ipcRenderer.invoke(IPC.agentsList, id)
   },
   prs: {
     list: (id) => ipcRenderer.invoke(IPC.prList, id),

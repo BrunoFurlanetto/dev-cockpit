@@ -43,7 +43,9 @@ import {
   stopClaudeHooks
 } from './claudeHooks'
 import { codegraphAvailable, ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
-import { applyAgents, scanAgents, undoAgents } from './agentTools'
+import { applyAgents, listAgents, scanAgents, undoAgents } from './agentTools'
+import { isAgentName } from '@shared/agents'
+import { psQuote } from './codegraphCore'
 import { listPullRequests, pullRequestDetail, setGithubToken } from './github'
 import { obsidianStatus, openObsidian, openObsidianAtStartup, waitObsidianReady } from './obsidian'
 import {
@@ -246,13 +248,18 @@ function registerIpc(): void {
     if (kind === 'claude') {
       // A primeira sessão do boot não nasce sem grafo por causa da checagem em andamento.
       await codegraphAvailable().catch(() => false)
+      // Agente só se existir de fato nas pastas de agentes (nunca texto livre na linha de comando).
+      const agent =
+        isAgentName(opts.agent) && (await listAgents(cwd)).some((a) => a.name === opts.agent) ? opts.agent : null
+      const agentArg = agent ? ` --agent ${psQuote(agent)}` : ''
       if (isSessionId(opts.claudeSessionId)) {
         claudeId = opts.claudeSessionId
-        command = cfg.claudeCommand + claudeArgs(claudeId, Boolean(opts.resume), cwd)
+        command = cfg.claudeCommand + claudeArgs(claudeId, Boolean(opts.resume), cwd) + agentArg
       } else {
-        command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '') + graphArgs(cwd)
+        command = cfg.claudeCommand + (opts.continueConversation ? ' --continue' : '') + graphArgs(cwd) + agentArg
       }
-      title = `claude · ${opts.projectId}`
+      // Com agente, a aba mostra só ele (o projeto já está na aba de cima e no tooltip).
+      title = agent ? `claude · @${agent}` : `claude · ${opts.projectId}`
     } else if (kind === 'command') {
       // Só comandos detectados no projeto ou cadastrados pelo usuário.
       const def = typeof opts.commandId === 'string' ? await resolveCommand(opts.projectId, cwd, opts.commandId) : null
@@ -435,6 +442,7 @@ function registerIpc(): void {
     applyAgents(graphCwd(id), Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : [])
   )
   ipcMain.handle(IPC.agentsUndo, () => undoAgents())
+  ipcMain.handle(IPC.agentsList, (_e, id: unknown) => listAgents(graphCwd(id)))
   const noProject = { ok: false, error: { kind: 'no-remote', message: 'Projeto inválido' } } as const
   ipcMain.handle(IPC.prList, (_e, id: unknown) => {
     const cwd = graphCwd(id)

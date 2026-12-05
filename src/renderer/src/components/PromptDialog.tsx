@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ProjectInfo, PromptHistoryEntry, VaultNote } from '@shared/ipc'
+import type { AgentInfo, ProjectInfo, PromptHistoryEntry, VaultNote } from '@shared/ipc'
+import { withMention } from '@shared/agents'
 import { relativeTime } from '../format'
 import { CloseIcon } from './Icons'
 import { buildPrPrompt, type PromptSource } from '../prPrompt'
@@ -18,11 +19,14 @@ interface Props {
   defaultProjectId: string | null
   /** Sessões do Claude abertas por projeto. */
   sessionsByProject: Record<string, ClaudeSessionRef[]>
-  onSend: (projectId: string, target: PromptTarget, text: string, openReview: boolean) => void
+  /** sessionAgent: só com target 'new' — a sessão nova roda como esse agente (`--agent`). */
+  onSend: (projectId: string, target: PromptTarget, text: string, openReview: boolean, sessionAgent?: string) => void
   onClose: () => void
 }
 
 type Mode = 'plan' | 'direct'
+/** 'session' = a sessão nova inteira roda como o agente; 'mention' = o prompt menciona o agente. */
+type AgentHow = 'session' | 'mention'
 
 /** Tarefas pendentes (`- [ ] ...`) do corpo da nota. */
 export function pendingTasks(body: string): string[] {
@@ -67,6 +71,9 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
   const [attachNote, setAttachNote] = useState(true)
   const [markTasks, setMarkTasks] = useState(true)
   const [openReview, setOpenReview] = useState(false)
+  const [agents, setAgents] = useState<AgentInfo[]>([])
+  const [agent, setAgent] = useState('')
+  const [agentHow, setAgentHow] = useState<AgentHow>('session')
   const note = source.kind === 'note' ? source.note : null
   const generated = useMemo(
     () => (source.kind === 'note' ? buildPrompt(source.note, mode, attachNote, markTasks) : buildPrPrompt(source.pr, source.items, mode)),
@@ -90,6 +97,26 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
     textRef.current?.focus()
   }, [historyKey])
 
+  // Agentes do projeto escolhido (usuário + projeto); agente que não existe nele volta ao padrão.
+  useEffect(() => {
+    let cancelled = false
+    if (!projectId) return
+    void window.cockpit.agents.list(projectId).then(
+      (list) => {
+        if (cancelled) return
+        setAgents(list)
+        setAgent((a) => (list.some((x) => x.name === a) ? a : ''))
+      },
+      () => !cancelled && setAgents([])
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [projectId])
+
+  // Sessão já aberta não troca de agente: só dá para mencionar.
+  const how: AgentHow = target === 'new' ? agentHow : 'mention'
+
   // Ao trocar de projeto, a sessão volta para a primeira disponível (ou nova).
   useEffect(() => {
     const list = sessionsByProject[projectId] ?? []
@@ -99,7 +126,9 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
   const send = (): void => {
     if (!projectId || !text.trim()) return
     if (historyKey) void window.cockpit.prompts.save(historyKey, { ts: Date.now(), projectId, text })
-    onSend(projectId, target, text, openReview)
+    const chosen = agent || null
+    if (chosen && how === 'session') onSend(projectId, target, text, openReview, chosen)
+    else onSend(projectId, target, withMention(text, chosen), openReview)
     onClose()
   }
 
@@ -169,6 +198,47 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
                 ))}
               </div>
             </div>
+            {agents.length > 0 && (
+              <div className="field">
+                <span className="label">Agente</span>
+                <div className="prompt-agent">
+                  <select className="input" aria-label="Agente" value={agent} onChange={(e) => setAgent(e.target.value)}>
+                    <option value="">padrão (sem agente)</option>
+                    {agents.map((a) => (
+                      <option key={a.name} value={a.name} title={a.description || undefined}>
+                        @{a.name}
+                        {a.scope === 'project' ? ' (projeto)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {agent && (
+                    <div className="seg" role="radiogroup" aria-label="Como usar o agente">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={how === 'session'}
+                        className={how === 'session' ? 'on' : ''}
+                        disabled={target !== 'new'}
+                        title={target !== 'new' ? 'Sessão já aberta não troca de agente; escolha Nova sessão' : 'A sessão nova inteira roda como o agente (--agent)'}
+                        onClick={() => setAgentHow('session')}
+                      >
+                        Sessão inteira
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={how === 'mention'}
+                        className={how === 'mention' ? 'on' : ''}
+                        title="O Claude delega só esta tarefa ao agente (@menção no prompt)"
+                        onClick={() => setAgentHow('mention')}
+                      >
+                        Só esta tarefa
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="field">
               <span className="label">Modo</span>
               <div className="seg" role="radiogroup" aria-label="Modo">

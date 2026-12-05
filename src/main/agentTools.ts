@@ -2,7 +2,8 @@ import { existsSync, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { app } from 'electron'
-import type { AgentInfo, AgentToolsItem, ToolsPatch } from '@shared/ipc'
+import type { AgentInfo, AgentModelItem, AgentToolsItem, ToolsPatch } from '@shared/ipc'
+import { planModelPatch, type NewestModels } from '@shared/models'
 import { parseAgentMeta } from '@shared/agents'
 import { applyToolsPatch, decodeUtf8Exact, planToolsPatch } from './agentToolsCore'
 
@@ -69,7 +70,17 @@ export async function scanAgents(cwd: string | null): Promise<AgentToolsItem[]> 
   return items
 }
 
-export async function applyAgents(cwd: string | null, paths: string[]): Promise<{ applied: number; skipped: string[] }> {
+type LinePatch = { lineIndex: number; before: string; after: string }
+
+/**
+ * Grava a troca de uma linha nos arquivos escolhidos (só os que a varredura acha),
+ * recalculando o plano na hora e guardando os bytes originais para o "desfazer".
+ */
+async function applyLinePatches(
+  cwd: string | null,
+  paths: string[],
+  plan: (text: string) => LinePatch | null
+): Promise<{ applied: number; skipped: string[] }> {
   const allowed = new Set((await agentFiles(cwd)).map((f) => resolve(f.path)))
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const dir = join(backupsRoot(), stamp)
@@ -85,8 +96,8 @@ export async function applyAgents(cwd: string | null, paths: string[]): Promise<
       const raw = await fs.readFile(abs)
       const text = decodeUtf8Exact(raw)
       // Recalcula na hora: se o arquivo mudou desde a prévia, o patch novo vale (ou nada a fazer).
-      const patch = text === null ? null : planToolsPatch(text, GRAPH_TOOL)
-      if (text === null || !patch || patch.kind !== 'patch') {
+      const patch = text === null ? null : plan(text)
+      if (text === null || !patch) {
         skipped.push(p)
         continue
       }
@@ -95,12 +106,46 @@ export async function applyAgents(cwd: string | null, paths: string[]): Promise<
       await fs.writeFile(backup, raw) // bytes originais, para o desfazer ser exato
       manifest.files.push({ original: abs, backup })
       await fs.writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8')
-      await fs.writeFile(abs, applyToolsPatch(text, patch), 'utf8')
+      await fs.writeFile(abs, applyToolsPatch(text, { kind: 'patch', ...patch }), 'utf8')
     } catch {
       skipped.push(p)
     }
   }
   return { applied: manifest.files.length, skipped }
+}
+
+export function applyAgents(cwd: string | null, paths: string[]): Promise<{ applied: number; skipped: string[] }> {
+  return applyLinePatches(cwd, paths, (text) => {
+    const patch = planToolsPatch(text, GRAPH_TOOL)
+    return patch.kind === 'patch' ? patch : null
+  })
+}
+
+/** Agentes fixados num Opus/Sonnet antigo (por ID), do usuário e do projeto. */
+export async function scanModels(cwd: string | null, newest: NewestModels): Promise<AgentModelItem[]> {
+  const items: AgentModelItem[] = []
+  for (const f of await agentFiles(cwd)) {
+    let text: string | null
+    try {
+      text = decodeUtf8Exact(await fs.readFile(f.path))
+    } catch {
+      continue
+    }
+    if (text === null) continue
+    const patch = planModelPatch(text, newest)
+    if (!patch) continue
+    const name = parseAgentMeta(text, basename(f.path))?.name ?? basename(f.path).replace(/\.md$/i, '')
+    items.push({ ...f, name, patch })
+  }
+  return items.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+}
+
+/** Troca `model:` pelo alias da família nos agentes escolhidos. */
+export function applyModels(cwd: string | null, paths: string[], newest: NewestModels): Promise<{ applied: number; skipped: string[] }> {
+  return applyLinePatches(cwd, paths, (text) => {
+    const patch = planModelPatch(text, newest)
+    return patch?.kind === 'patch' ? patch : null
+  })
 }
 
 export async function undoAgents(): Promise<{ restored: number }> {

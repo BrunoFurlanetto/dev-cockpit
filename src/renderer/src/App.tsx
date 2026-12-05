@@ -23,6 +23,7 @@ import { Home } from './components/Home'
 import { ProjectView, type ClaudeTab } from './components/ProjectView'
 import type { PromptSource } from './prPrompt'
 import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './components/PromptDialog'
+import { ModelNotice } from './components/ModelNotice'
 import { Toast } from './components/Toast'
 import { Palette, type PaletteItem } from './components/Palette'
 import type { ProjectRequest, ProjectRequestBody } from './requests'
@@ -612,6 +613,8 @@ export function App(): React.JSX.Element {
         waiting={waitingProjects}
         paletteCombo={formatCombo(shortcuts.palette)}
       />
+
+      {screen === 'main' && <ModelNotice projectId={openTabs.find((t) => t.id === active)?.id ?? null} />}
 
       <div className="app-body">
         {showSetup && (

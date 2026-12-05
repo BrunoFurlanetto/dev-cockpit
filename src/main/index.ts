@@ -40,10 +40,11 @@ import {
   sessionOutput,
   startClaudeHooks,
   graphArgs,
+  onModelSeen,
   stopClaudeHooks
 } from './claudeHooks'
 import { codegraphAvailable, ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
-import { applyAgents, listAgents, scanAgents, undoAgents } from './agentTools'
+import { applyAgents, applyModels, listAgents, scanAgents, scanModels, undoAgents } from './agentTools'
 import { isAgentName } from '@shared/agents'
 import { psQuote } from './codegraphCore'
 import { listPullRequests, pullRequestDetail, setGithubToken } from './github'
@@ -85,6 +86,10 @@ import {
   setLayout,
   setPinned,
   touchProject,
+  getNewestModels,
+  getModelSnooze,
+  noteModelSeen,
+  snoozeModelNotice,
   type WindowState
 } from './state'
 import {
@@ -443,6 +448,14 @@ function registerIpc(): void {
   )
   ipcMain.handle(IPC.agentsUndo, () => undoAgents())
   ipcMain.handle(IPC.agentsList, (_e, id: unknown) => listAgents(graphCwd(id)))
+  ipcMain.handle(IPC.agentModels, async (_e, id: unknown) => {
+    const newest = getNewestModels()
+    return { items: await scanModels(graphCwd(id), newest), snoozedUntil: getModelSnooze(), newest }
+  })
+  ipcMain.handle(IPC.agentModelsApply, (_e, id: unknown, paths: unknown) =>
+    applyModels(graphCwd(id), Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : [], getNewestModels())
+  )
+  ipcMain.handle(IPC.agentModelsSnooze, () => snoozeModelNotice())
   const noProject = { ok: false, error: { kind: 'no-remote', message: 'Projeto inválido' } } as const
   ipcMain.handle(IPC.prList, (_e, id: unknown) => {
     const cwd = graphCwd(id)
@@ -499,6 +512,10 @@ if (!gotLock) {
     app.setAppUserModelId('dev.cockpit')
     registerIpc()
     // Antes da janela: o arquivo de hooks precisa existir quando a primeira sessão do Claude abrir.
+    // Modelo mais novo visto numa sessão → o renderer reconfere os agentes.
+    onModelSeen((model) => {
+      if (noteModelSeen(model) && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.agentModelsChanged)
+    })
     await startClaudeHooks((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.claudeState, s)
     }).catch(() => undefined)

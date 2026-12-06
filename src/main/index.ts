@@ -190,7 +190,7 @@ function createWindow(): void {
     mainWindow = null
   })
 
-  // Links externos nunca abrem dentro do cockpit.
+  // Links externos nunca navegam a janela principal: vão para o navegador do cockpit (ou do sistema).
   win.webContents.setWindowOpenHandler(({ url }) => {
     openExternalSafe(url)
     return { action: 'deny' }
@@ -209,7 +209,9 @@ function createWindow(): void {
 function openExternalSafe(url: string): void {
   try {
     const u = new URL(url)
-    if (u.protocol === 'http:' || u.protocol === 'https:') shell.openExternal(u.toString())
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return
+    if (getConfig().openLinksInCockpit) openBrowser(u.toString())
+    else void shell.openExternal(u.toString())
   } catch {
     /* URL inválida */
   }

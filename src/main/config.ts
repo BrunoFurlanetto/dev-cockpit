@@ -16,7 +16,8 @@ const DEFAULTS: AppConfig = {
   terminalFontSize: 13,
   shortcuts: DEFAULT_SHORTCUTS,
   finalizeMessage: DEFAULT_FINALIZE_MESSAGE,
-  autoOpenObsidian: true
+  autoOpenObsidian: true,
+  openLinksInCockpit: true
 }
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
@@ -55,7 +56,8 @@ export function setConfig(input: AppConfig): AppConfig {
     terminalFontSize: Math.min(20, Math.max(10, Math.round(Number(input.terminalFontSize) || DEFAULTS.terminalFontSize))),
     shortcuts: sanitizeShortcuts(input.shortcuts),
     finalizeMessage: String(input.finalizeMessage ?? '').trim().slice(0, 4000) || DEFAULTS.finalizeMessage,
-    autoOpenObsidian: input.autoOpenObsidian === undefined ? true : Boolean(input.autoOpenObsidian)
+    autoOpenObsidian: input.autoOpenObsidian === undefined ? true : Boolean(input.autoOpenObsidian),
+    openLinksInCockpit: input.openLinksInCockpit === undefined ? true : Boolean(input.openLinksInCockpit)
   }
   store().set('config', next)
   return next

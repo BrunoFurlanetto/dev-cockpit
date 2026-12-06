@@ -222,6 +222,7 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
   const [notifications, setNotifications] = useState(initial?.notifications ?? false)
   const [autoOpenObsidian, setAutoOpenObsidian] = useState(initial?.autoOpenObsidian ?? true)
   const [cdpEnabled, setCdpEnabled] = useState(initial?.cdpEnabled ?? false)
+  const [openLinksInCockpit, setOpenLinksInCockpit] = useState(initial?.openLinksInCockpit ?? true)
   const [cdpPort, setCdpPort] = useState(String(initial?.cdpPort ?? 9333))
   const [extensions, setExtensions] = useState<string[]>(initial?.extensions ?? [])
   const [fontFamily, setFontFamily] = useState(initial?.terminalFontFamily ?? '')
@@ -285,6 +286,7 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
         terminalFontSize: fontSize,
         finalizeMessage,
         autoOpenObsidian,
+        openLinksInCockpit,
         shortcuts
       })
       onSaved(cfg)
@@ -446,6 +448,14 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
 
   const navegador = (
     <>
+      <label className="check-row">
+        <input type="checkbox" checked={openLinksInCockpit} onChange={(e) => setOpenLinksInCockpit(e.target.checked)} />
+        <span>
+          Abrir links no navegador do cockpit
+          <span className="field-hint"> · links do terminal, do vault e dos PRs abrem numa aba daqui; desligado, vão para o navegador do sistema</span>
+        </span>
+      </label>
+
       <div className="field">
         <span className="label">Controle pelo Claude Code</span>
         <label className="check-row">

@@ -22,6 +22,8 @@ export interface AppConfig {
   finalizeMessage: string
   /** Abrir o Obsidian ao iniciar e antes das sessões do Claude, se o MCP do vault estiver fora do ar. */
   autoOpenObsidian: boolean
+  /** Links clicados no cockpit (terminal, vault, PRs) abrem no navegador do cockpit em vez do navegador do sistema. */
+  openLinksInCockpit: boolean
 }
 
 export interface ProjectInfo {

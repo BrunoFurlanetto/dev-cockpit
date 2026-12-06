@@ -270,6 +270,8 @@ export interface VaultProjectNote {
   title: string
   mtime: number
   reason: 'frontmatter' | 'mention'
+  /** `status: em-planejamento` no frontmatter (fora de pastas de arquivo). */
+  planning: boolean
 }
 
 export interface VaultSummary {

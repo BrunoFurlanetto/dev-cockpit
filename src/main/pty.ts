@@ -47,6 +47,8 @@ export interface SpawnOptions {
   /** Comando executado dentro do shell (sessões 'claude' e 'command'). */
   command?: string
   owner: WebContents
+  /** Avisar URL local na saída (padrão: só sessões 'command'). Desligado no SSH: o localhost é o remoto. */
+  detectUrls?: boolean
   onOutput?: (data: string) => void
   onExit?: (exitCode: number) => void
 }
@@ -78,7 +80,7 @@ export function spawnSession(opts: SpawnOptions): string {
   const id = randomUUID()
   sessions.set(id, { pty, owner: opts.owner })
 
-  const detectUrl = opts.kind === 'command' ? urlDetector((url) => {
+  const detectUrl = (opts.detectUrls ?? opts.kind === 'command') ? urlDetector((url) => {
     if (!opts.owner.isDestroyed()) opts.owner.send(IPC.ptyUrl, id, url)
   }) : null
 

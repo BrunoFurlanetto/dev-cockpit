@@ -79,6 +79,11 @@ const api: CockpitApi = {
     addCustom: (id, label, command) => ipcRenderer.invoke(IPC.commandsAddCustom, id, label, command),
     removeCustom: (id, commandId) => ipcRenderer.invoke(IPC.commandsRemoveCustom, id, commandId)
   },
+  ssh: {
+    list: (id) => ipcRenderer.invoke(IPC.sshList, id),
+    save: (id, server, password) => ipcRenderer.invoke(IPC.sshSave, id, server, password),
+    remove: (id, serverId) => ipcRenderer.invoke(IPC.sshRemove, id, serverId)
+  },
   vault: {
     index: () => ipcRenderer.invoke(IPC.vaultIndex),
     note: (path) => ipcRenderer.invoke(IPC.vaultNote, path),

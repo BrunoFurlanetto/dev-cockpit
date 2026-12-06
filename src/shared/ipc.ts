@@ -22,6 +22,8 @@ export interface AppConfig {
   finalizeMessage: string
   /** Abrir o Obsidian ao iniciar e antes das sessões do Claude, se o MCP do vault estiver fora do ar. */
   autoOpenObsidian: boolean
+  /** Links clicados no cockpit (terminal, vault, PRs) abrem no navegador do cockpit em vez do navegador do sistema. */
+  openLinksInCockpit: boolean
 }
 
 export interface ProjectInfo {
@@ -80,6 +82,31 @@ export interface PtyCreateOptions {
   commandId?: CommandId
   /** Só Claude: a sessão inteira roda como este agente (`--agent`). O main confere se ele existe. */
   agent?: string
+}
+
+export interface SshServer {
+  id: string
+  label: string
+  host: string
+  user: string
+  port: number
+  /** Há senha salva (cifrada no main). A senha nunca chega ao renderer. */
+  hasPassword: boolean
+}
+
+export interface SshServerInput {
+  /** Sem id = novo servidor. */
+  id?: string
+  label: string
+  host: string
+  user: string
+  port: number
+}
+
+export interface SshServerList {
+  servers: SshServer[]
+  /** safeStorage disponível: sem ele a senha não é salva (só chave/agente ou digitação). */
+  canStorePassword: boolean
 }
 
 export interface PtyCreated {
@@ -428,6 +455,9 @@ export const IPC = {
   commandsList: 'commands:list',
   commandsAddCustom: 'commands:add-custom',
   commandsRemoveCustom: 'commands:remove-custom',
+  sshList: 'ssh:list',
+  sshSave: 'ssh:save',
+  sshRemove: 'ssh:remove',
   ptyUrl: 'pty:url',
   vaultIndex: 'vault:index',
   vaultNote: 'vault:note',
@@ -666,6 +696,12 @@ export interface CockpitApi {
     list(projectId: string): Promise<ProjectCommands>
     addCustom(projectId: string, label: string, command: string): Promise<ProjectCommands>
     removeCustom(projectId: string, id: CommandId): Promise<ProjectCommands>
+  }
+  ssh: {
+    list(projectId: string): Promise<SshServerList>
+    /** password: string = salvar/trocar, null = apagar, undefined = manter a atual. */
+    save(projectId: string, server: SshServerInput, password?: string | null): Promise<SshServerList>
+    remove(projectId: string, id: string): Promise<SshServerList>
   }
   vault: {
     index(): Promise<VaultIndex | null>

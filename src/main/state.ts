@@ -38,6 +38,16 @@ interface StateSchema {
   seenModels: NewestModels | null
   /** Aviso de modelo antigo nos agentes escondido até (ms). */
   modelNoticeSnoozedUntil: number
+  /** Servidores SSH por projeto (sem senha: ela fica cifrada em arquivo próprio). */
+  sshServers: Record<string, StoredSshServer[]>
+}
+
+export interface StoredSshServer {
+  id: string
+  label: string
+  host: string
+  user: string
+  port: number
 }
 
 export interface SavedBrowser {
@@ -59,7 +69,7 @@ let instance: Store<StateSchema> | null = null
 function store(): Store<StateSchema> {
   instance ??= new Store<StateSchema>({
     name: 'state',
-    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null, todos: {}, seenModels: null, modelNoticeSnoozedUntil: 0 }
+    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null, todos: {}, seenModels: null, modelNoticeSnoozedUntil: 0, sshServers: {} }
   })
   return instance
 }
@@ -219,6 +229,22 @@ export function getCustomCommands(projectId: string): CustomCommand[] {
 export function setCustomCommands(projectId: string, list: CustomCommand[]): void {
   if (!isId(projectId)) return
   store().set('customCommands', { ...store().get('customCommands'), [projectId]: list })
+}
+
+// ---------- Servidores SSH ----------
+
+export function getSshServers(projectId: string): StoredSshServer[] {
+  return (store().get('sshServers') ?? {})[projectId] ?? []
+}
+
+export function setSshServers(projectId: string, list: StoredSshServer[]): void {
+  if (!isId(projectId)) return
+  store().set('sshServers', { ...(store().get('sshServers') ?? {}), [projectId]: list })
+}
+
+/** Ids de todos os servidores cadastrados (para limpar senhas órfãs). */
+export function allSshServerIds(): Set<string> {
+  return new Set(Object.values(store().get('sshServers') ?? {}).flatMap((l) => l.map((s) => s.id)))
 }
 
 // ---------- Histórico de prompts por nota ----------

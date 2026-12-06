@@ -23,6 +23,7 @@ import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, 
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
 import { CommandStrip, type CommandState } from './CommandStrip'
+import { SshDialog } from './SshDialog'
 import { VaultPanel } from './VaultPanel'
 import { TodoPanel } from './TodoPanel'
 import { PullRequestsPanel, type PrSendItem } from './PullRequestsPanel'
@@ -192,6 +193,7 @@ export function ProjectView(props: Props): React.JSX.Element {
 
   // ---------- Obsidian garantido antes do Claude ----------
   const [obsidianNote, setObsidianNote] = useState(false)
+  const [sshOpen, setSshOpen] = useState(false)
   const dismissObsidianNote = useCallback(() => setObsidianNote(false), [])
 
   /** Libera a aba para criar o pty. Aba fechada ou já liberada: nada acontece (nem aviso). */
@@ -964,6 +966,19 @@ export function ProjectView(props: Props): React.JSX.Element {
             <button className="new-session" onClick={() => addSession('shell')} title="Novo PowerShell">
               + pwsh
             </button>
+            <button className="new-session" onClick={() => setSshOpen(true)} title="Conectar por SSH a um servidor do projeto">
+              ssh
+            </button>
+            {sshOpen && (
+              <SshDialog
+                projectId={project.id}
+                onClose={() => setSshOpen(false)}
+                onConnect={(s) => {
+                  setSshOpen(false)
+                  runCommand(`ssh:${s.id}`, `ssh · ${s.label}`)
+                }}
+              />
+            )}
             {currentSession?.kind === 'claude' && !currentSession.exited && currentSession.ptyId && agents.length > 0 && (
               <select
                 className="agent-select"

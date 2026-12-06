@@ -72,6 +72,8 @@ import {
   wasOpenLastTime
 } from './browser'
 import { killAll, killSession, resizeSession, shellName, spawnSession, writeSession } from './pty'
+import { listSshServers, removeSshServer, resolveSshCommand, saveSshServer, sshPassword } from './ssh'
+import { passwordResponder } from './sshCore'
 import {
   clearSession,
   getInitialState,
@@ -190,7 +192,7 @@ function createWindow(): void {
     mainWindow = null
   })
 
-  // Links externos nunca abrem dentro do cockpit.
+  // Links externos nunca navegam a janela principal: vão para o navegador do cockpit (ou do sistema).
   win.webContents.setWindowOpenHandler(({ url }) => {
     openExternalSafe(url)
     return { action: 'deny' }
@@ -209,7 +211,9 @@ function createWindow(): void {
 function openExternalSafe(url: string): void {
   try {
     const u = new URL(url)
-    if (u.protocol === 'http:' || u.protocol === 'https:') shell.openExternal(u.toString())
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return
+    if (getConfig().openLinksInCockpit) openBrowser(u.toString())
+    else void shell.openExternal(u.toString())
   } catch {
     /* URL inválida */
   }
@@ -250,6 +254,7 @@ function registerIpc(): void {
     let command: string | undefined
     let title: string
     let claudeId: string | null = null
+    let sshServerId: string | null = null
     if (kind === 'claude') {
       // A primeira sessão do boot não nasce sem grafo por causa da checagem em andamento.
       await codegraphAvailable().catch(() => false)
@@ -266,11 +271,13 @@ function registerIpc(): void {
       // Com agente, a aba mostra só ele (o projeto já está na aba de cima e no tooltip).
       title = agent ? `claude · @${agent}` : `claude · ${opts.projectId}`
     } else if (kind === 'command') {
-      // Só comandos detectados no projeto ou cadastrados pelo usuário.
-      const def = typeof opts.commandId === 'string' ? await resolveCommand(opts.projectId, cwd, opts.commandId) : null
+      // Só comandos detectados no projeto, cadastrados pelo usuário ou servidores SSH cadastrados.
+      const ssh = typeof opts.commandId === 'string' ? resolveSshCommand(String(opts.projectId), opts.commandId) : null
+      const def = ssh ?? (typeof opts.commandId === 'string' ? await resolveCommand(opts.projectId, cwd, opts.commandId) : null)
       if (!def) throw new Error('Comando inválido')
       command = def.command
       title = def.title
+      sshServerId = ssh?.serverId ?? null
     } else {
       title = shellName()
     }
@@ -278,11 +285,15 @@ function registerIpc(): void {
     const sid = claudeId
     const sender = e.sender
     const tests =
-      kind === 'command' && typeof opts.commandId === 'string' && isTestCommand(opts.commandId, title)
+      kind === 'command' && !sshServerId && typeof opts.commandId === 'string' && isTestCommand(opts.commandId, title)
         ? testCollector(opts.projectId, opts.commandId, title, (r) => {
             if (!sender.isDestroyed()) sender.send(IPC.testsChanged, opts.projectId, r)
           })
         : null
+    // SSH: o main digita a senha salva no primeiro prompt; ela nunca passa pelo renderer.
+    let ptyId = ''
+    const sshServer = sshServerId
+    const fillPassword = sshServer ? passwordResponder(() => sshPassword(sshServer), (d) => writeSession(ptyId, d)) : null
     const id = spawnSession({
       kind,
       cwd,
@@ -290,7 +301,12 @@ function registerIpc(): void {
       rows: Number(opts.rows),
       command,
       owner: e.sender,
-      onOutput: sid ? (data) => sessionOutput(sid, data.length) : tests ? (data) => tests.data(data) : undefined,
+      detectUrls: sshServer ? false : undefined,
+      onOutput: sid
+        ? (data) => sessionOutput(sid, data.length)
+        : tests
+          ? (data) => tests.data(data)
+          : fillPassword ?? undefined,
       onExit: sid
         ? () => {
             sessionExited(sid)
@@ -300,6 +316,7 @@ function registerIpc(): void {
           ? (code) => tests.exit(code)
           : undefined
     })
+    ptyId = id
     if (sid) ptyClaude.set(id, sid)
     return { id, title, cwd }
   })
@@ -371,6 +388,20 @@ function registerIpc(): void {
   ipcMain.handle(IPC.commandsRemoveCustom, (_e, id: unknown, commandId: unknown) =>
     removeCustomCommand(pid(id), projectPath(id), pid(commandId))
   )
+
+  // Servidores SSH do projeto (senha cifrada no main, nunca devolvida).
+  ipcMain.handle(IPC.sshList, (_e, id: unknown) => {
+    projectPath(id)
+    return listSshServers(pid(id))
+  })
+  ipcMain.handle(IPC.sshSave, (_e, id: unknown, server: unknown, password: unknown) => {
+    projectPath(id)
+    return saveSshServer(pid(id), server, password)
+  })
+  ipcMain.handle(IPC.sshRemove, (_e, id: unknown, serverId: unknown) => {
+    projectPath(id)
+    return removeSshServer(pid(id), serverId)
+  })
 
   // Vault.
   const str = (v: unknown): string => (typeof v === 'string' ? v : '')

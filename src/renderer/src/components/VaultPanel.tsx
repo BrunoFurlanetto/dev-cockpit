@@ -79,10 +79,13 @@ export function VaultPanel(props: Props): React.JSX.Element {
     void window.cockpit.vault.projectNotes(project.id).then(setProjectNotes)
   }, [available, project.id, changeKey])
 
-  // Seleção inicial: primeira nota do projeto.
+  // No topo, só os planejamentos ativos do projeto (status: em-planejamento).
+  const planningNotes = useMemo(() => projectNotes.filter((n) => n.planning), [projectNotes])
+
+  // Seleção inicial: primeiro planejamento ativo do projeto.
   useEffect(() => {
-    if (selected === null && projectNotes.length > 0) setSelected(projectNotes[0].path)
-  }, [projectNotes, selected])
+    if (selected === null && planningNotes.length > 0) setSelected(planningNotes[0].path)
+  }, [planningNotes, selected])
 
   const openNote = useCallback(
     (path: string) => {
@@ -225,11 +228,11 @@ export function VaultPanel(props: Props): React.JSX.Element {
             </>
           ) : (
             <>
-              <div className="vault-section">Do projeto</div>
-              {projectNotes.length === 0 ? (
-                <div className="vault-empty">nenhuma nota menciona {project.name}</div>
+              <div className="vault-section">Em planejamento</div>
+              {planningNotes.length === 0 ? (
+                <div className="vault-empty">nenhum planejamento em andamento</div>
               ) : (
-                projectNotes.map((n) => (
+                planningNotes.map((n) => (
                   <button
                     key={n.path}
                     className={`tree-row note ${n.path === selected ? 'selected' : ''}`}

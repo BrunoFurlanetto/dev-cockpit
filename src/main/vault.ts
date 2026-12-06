@@ -13,6 +13,7 @@ import type {
   VaultSearchHit,
   VaultSummary
 } from '@shared/ipc'
+import { isActivePlanning } from '@shared/vaultPlanning'
 
 /**
  * Índice do vault do Obsidian: notas .md com frontmatter, tags e texto (para
@@ -29,6 +30,8 @@ interface Entry {
   /** Texto em minúsculas (caminho + corpo) para busca e menções. */
   haystack: string
   body: string
+  /** Planejamento ativo (`status: em-planejamento`). */
+  planning: boolean
 }
 
 let root: string | null = null
@@ -95,7 +98,8 @@ async function loadEntry(abs: string): Promise<Entry | null> {
       tags: tagsOf(fm, body),
       projeto: typeof projetoRaw === 'string' ? projetoRaw : null
     }
-    return { meta, body, haystack: `${rel}\n${body}`.toLowerCase() }
+    const planning = isActivePlanning(fm['status'] ?? fm['estado'], rel)
+    return { meta, body, planning, haystack: `${rel}\n${body}`.toLowerCase() }
   } catch {
     return null
   }
@@ -124,7 +128,7 @@ function recomputeLinks(): void {
     for (const e of entries.values()) {
       const byFm = e.meta.projeto !== null && e.meta.projeto.trim().toLowerCase() === lname
       if (byFm || p.re.test(e.haystack)) {
-        list.push({ path: e.meta.path, title: e.meta.title, mtime: e.meta.mtime, reason: byFm ? 'frontmatter' : 'mention' })
+        list.push({ path: e.meta.path, title: e.meta.title, mtime: e.meta.mtime, reason: byFm ? 'frontmatter' : 'mention', planning: e.planning })
       }
     }
     list.sort((a, b) => (a.reason === b.reason ? b.mtime - a.mtime : a.reason === 'frontmatter' ? -1 : 1))

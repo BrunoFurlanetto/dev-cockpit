@@ -1,8 +1,9 @@
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { isIgnoredDocDir, resolveDocPath, walkDocs } from '../src/main/projectDocsCore'
+import { closeProjectDocs, openProjectDocs, readDoc, searchDocs } from '../src/main/projectDocs'
 
 let root = ''
 let outside = ''
@@ -19,7 +20,6 @@ beforeAll(async () => {
   outside = await fs.mkdtemp(join(tmpdir(), 'cockpit-fora-'))
   await fs.writeFile(join(outside, 'segredo.md'), 'segredo')
   for (const f of [
-    'README.md',
     'docs/a.md',
     'node_modules/x.md',
     'dist/y.md',
@@ -30,6 +30,8 @@ beforeAll(async () => {
     'src/code.ts'
   ])
     await put(f)
+  await put('README.md', '---\nstatus: x\n---\n# Projeto\ncorpo')
+  await put('docs/guia.md', 'guia de uso')
   try {
     await fs.symlink(join(outside, 'segredo.md'), join(root, 'docs', 'link.md'), 'file')
     symlinkOk = true
@@ -58,7 +60,7 @@ describe('isIgnoredDocDir', () => {
 describe('walkDocs', () => {
   it('lista só .md fora dos diretórios ignorados', async () => {
     const { files, truncated } = await walkDocs(root)
-    expect(rels(files)).toEqual(['.claude/agents/s.md', '.github/pr.md', 'README.md', 'docs/a.md'])
+    expect(rels(files)).toEqual(['.claude/agents/s.md', '.github/pr.md', 'README.md', 'docs/a.md', 'docs/guia.md'])
     expect(truncated).toBe(false)
   })
 
@@ -88,5 +90,28 @@ describe('resolveDocPath', () => {
   it('rejeita junction de pasta apontando para fora da raiz', async () => {
     expect(await resolveDocPath(root, 'docs/fora/segredo.md')).toBeNull()
     expect(rels((await walkDocs(root)).files)).not.toContain('docs/fora/segredo.md')
+  })
+})
+
+describe('projectDocs', () => {
+  afterEach(() => closeProjectDocs())
+
+  it('indexa, lê e busca os docs do projeto aberto', async () => {
+    const idx = await openProjectDocs('p1', root, () => {})
+    expect(idx.projectId).toBe('p1')
+    expect(idx.truncated).toBe(false)
+    expect(idx.notes.map((n) => n.path)).toContain('README.md')
+    const note = await readDoc('p1', 'README.md')
+    expect(note?.body).toBe('# Projeto\ncorpo')
+    expect(note?.bodyLineOffset).toBe(3)
+    expect(note?.title).toBe('README')
+    expect(searchDocs('p1', 'guia').map((h) => h.path)).toContain('docs/guia.md')
+  })
+
+  it('não lê de outro projeto nem arquivo inexistente', async () => {
+    await openProjectDocs('p1', root, () => {})
+    expect(await readDoc('p2', 'README.md')).toBeNull()
+    expect(await readDoc('p1', 'apagado.md')).toBeNull()
+    expect(searchDocs('p2', 'guia')).toEqual([])
   })
 })

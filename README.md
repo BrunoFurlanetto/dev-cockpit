@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/version-1.6.2-5EE1F0?style=flat-square&labelColor=0B1016" alt="Version 1.6.2" />
+  <img src="https://img.shields.io/badge/version-1.6.3-5EE1F0?style=flat-square&labelColor=0B1016" alt="Version 1.6.3" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5EE1F0?style=flat-square&labelColor=0B1016" alt="Platform: Windows 10 | 11" />
   <a href="https://github.com/BrunoFurlanetto/dev-cockpit/commits/main"><img src="https://img.shields.io/github/last-commit/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="Last commit" /></a>
 </p>
@@ -38,7 +38,7 @@
 - **Implement with Claude** — turns a vault note into an editable prompt (plan first or implement directly), sends it to a new or existing Claude session (optionally as an agent) and keeps a per-note history.
 - **"Claude is waiting for you"** — Claude Code hooks tell the cockpit when a session finishes or asks for approval: amber dot on the project tab, `AGUARDANDO` badge on the terminal tab and an optional Windows notification.
 - **Git review** — changed files with include/exclude, unified or side-by-side diff, discard (new files go to the Recycle Bin), commit or commit and push, a commit message suggested by `claude -p`, the last test result and "ask for changes" sent to the Claude session.
-- **Browser window** — a separate window (move it to your second monitor) where links clicked in the cockpit (terminal, vault, PRs) open by default — including links in Claude Code tabs, which then run with `CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1` so the click reaches the cockpit (switch back to the system browser in Settings), with tabs, DevTools docked at the bottom, an isolated profile, "open in Chrome", unpacked Chrome extensions and optional Chrome DevTools Protocol access so Claude Code can drive it through the Playwright MCP.
+- **Browser window** — a separate window (move it to your second monitor) where links clicked in the cockpit (terminal, vault, PRs) open by default — including links in Claude Code tabs, with a plain click or Ctrl+click, while text selection stays with Claude Code (switch back to the system browser in Settings), with tabs, DevTools docked at the bottom, an isolated profile, "open in Chrome", unpacked Chrome extensions and optional Chrome DevTools Protocol access so Claude Code can drive it through the Playwright MCP.
 - **To-do per project** — next to Docker in the bottom panel: add, complete, edit, reorder by dragging.
 - **Command palette** (`Ctrl K`) — fuzzy search over project commands, projects (`@`), vault notes (`#`) and app actions.
 - **Session restore** — open tabs, terminals, panel layout per project, window positions (multi-monitor aware) and the browser tabs come back when you reopen the app.

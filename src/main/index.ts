@@ -298,7 +298,6 @@ function registerIpc(): void {
     const id = spawnSession({
       kind,
       cwd,
-      cockpitLinks: cfg.openLinksInCockpit,
       cols: Number(opts.cols),
       rows: Number(opts.rows),
       command,

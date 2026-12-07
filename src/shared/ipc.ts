@@ -148,6 +148,8 @@ export interface PanelLayout {
   /** Fração da altura da coluna direita ocupada pelo Vault (0–1). */
   vaultRatio: number
   vaultCollapsed: boolean
+  /** Origem do painel Vault; sem valor = Vault se configurado, senão Projeto. */
+  vaultMode?: 'vault' | 'project'
   /** Painel de baixo (Docker / To-do) recolhido. */
   dockerCollapsed: boolean
   /** Aba do painel de baixo; sem valor = Docker se o projeto usa Docker, senão To-do. */
@@ -244,6 +246,20 @@ export interface VaultIndex {
   /** Nome do vault (nome da pasta). */
   name: string
   notes: VaultNoteMeta[]
+}
+
+/** Índice dos .md da pasta de um projeto (modo Projeto do painel Vault). */
+export interface DocsIndex {
+  projectId: string
+  /** `path` relativo à raiz do projeto, com '/'. `projeto` é sempre null. */
+  notes: VaultNoteMeta[]
+  /** Mais .md que o teto (3000): só os primeiros foram indexados. */
+  truncated: boolean
+}
+
+export interface DocsChange {
+  projectId: string
+  paths: string[]
 }
 
 export interface VaultNote {
@@ -469,6 +485,10 @@ export const IPC = {
   vaultChanged: 'vault:changed',
   vaultOpenObsidian: 'vault:open-obsidian',
   vaultToggleTask: 'vault:toggle-task',
+  docsIndex: 'docs:index',
+  docsNote: 'docs:note',
+  docsSearch: 'docs:search',
+  docsChanged: 'docs:changed',
   claudeStates: 'claude:states',
   claudeState: 'claude:state',
   notifyShow: 'notify:show',
@@ -715,6 +735,14 @@ export interface CockpitApi {
     openInObsidian(path: string): void
     /** Marca/desmarca a tarefa da linha `line` (1-based, do corpo da nota). */
     toggleTask(path: string, line: number, checked: boolean): Promise<boolean>
+  }
+  /** Docs do projeto: .md da pasta do projeto (só leitura). */
+  docs: {
+    /** null = projeto inexistente. */
+    index(projectId: string): Promise<DocsIndex | null>
+    note(projectId: string, path: string): Promise<VaultNote | null>
+    search(projectId: string, query: string): Promise<VaultSearchHit[]>
+    onChanged(cb: (c: DocsChange) => void): () => void
   }
   claude: {
     states(): Promise<ClaudeSessionState[]>

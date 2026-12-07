@@ -1,3 +1,4 @@
+import { decodeLinkTarget } from '@shared/mdLinks'
 import { Fragment, useMemo } from 'react'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
@@ -196,7 +197,8 @@ export function Markdown({ body, resolveLink, onOpenNote, onToggleTask }: Props)
           )
         }
         // Link Markdown para outra nota do vault.
-        const path = /\.md(#.*)?$/i.test(url) ? resolveLink(decodeURIComponent(url.replace(/#.*$/, ''))) : null
+        const target = /\.md(#.*)?$/i.test(url) ? decodeLinkTarget(url) : null
+        const path = target ? resolveLink(target) : null
         return path ? (
           <a
             href="#"

@@ -7,6 +7,7 @@ import {
   type PtyExit,
   type TimeSummary,
   type VaultChange,
+  type DocsChange,
   type ClaudeSessionState,
   type GraphStatus,
   type TestResult
@@ -93,6 +94,12 @@ const api: CockpitApi = {
     onChanged: (cb) => subscribe<[VaultChange]>(IPC.vaultChanged, cb),
     openInObsidian: (path) => ipcRenderer.send(IPC.vaultOpenObsidian, path),
     toggleTask: (path, line, checked) => ipcRenderer.invoke(IPC.vaultToggleTask, path, line, checked)
+  },
+  docs: {
+    index: (id) => ipcRenderer.invoke(IPC.docsIndex, id),
+    note: (id, path) => ipcRenderer.invoke(IPC.docsNote, id, path),
+    search: (id, query) => ipcRenderer.invoke(IPC.docsSearch, id, query),
+    onChanged: (cb) => subscribe<[DocsChange]>(IPC.docsChanged, cb)
   },
   claude: {
     states: () => ipcRenderer.invoke(IPC.claudeStates),

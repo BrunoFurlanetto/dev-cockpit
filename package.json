@@ -1,6 +1,6 @@
 {
   "name": "dev-cockpit",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Ambiente de desenvolvimento dedicado: terminal com Claude Code, Docker, vault e projetos.",
   "author": "Bruno Furlanetto",
   "license": "MIT",

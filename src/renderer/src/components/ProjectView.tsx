@@ -1,3 +1,4 @@
+import { initialVaultMode } from '@shared/vaultMode'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   DEFAULT_LAYOUT,
@@ -96,6 +97,8 @@ interface Props {
   /** Informa ao App os comandos do projeto e quais estão rodando (para a paleta). */
   onCommandsChange: (commands: ProjectCommand[], running: CommandId[]) => void
   vaultIndex: VaultIndex | null
+  /** Pasta do vault configurada (vazia = sem vault): decide o modo inicial do painel. */
+  vaultDir: string
   vaultChange: VaultChange | null
   onOpenSettings: () => void
   claudeStates: Record<string, ClaudeSessionState>
@@ -145,6 +148,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     request,
     onCommandsChange,
     vaultIndex,
+    vaultDir,
     vaultChange,
     onOpenSettings,
     claudeStates,
@@ -737,6 +741,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     target.addEventListener('pointercancel', onUp)
   }
 
+  const setVaultMode = useCallback((vaultMode: 'vault' | 'project') => setLayout({ vaultMode }), [setLayout])
   const bothOpen = !layout.vaultCollapsed && !layout.dockerCollapsed
   const vaultStyle: React.CSSProperties = layout.vaultCollapsed
     ? { flex: `0 0 ${COLLAPSED_H}px` }
@@ -1178,6 +1183,8 @@ export function ProjectView(props: Props): React.JSX.Element {
                 visible={active && !layout.vaultCollapsed}
                 collapsed={layout.vaultCollapsed}
                 style={vaultStyle}
+                mode={initialVaultMode(layout.vaultMode, vaultDir)}
+                onModeChange={setVaultMode}
                 onToggleCollapse={() => setLayout({ vaultCollapsed: !layout.vaultCollapsed })}
                 onOpenSettings={onOpenSettings}
                 openRequest={vaultRequest}

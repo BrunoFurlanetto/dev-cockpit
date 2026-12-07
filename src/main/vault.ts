@@ -2,7 +2,6 @@ import { promises as fs } from 'node:fs'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import { shell } from 'electron'
-import { parse as parseYaml } from 'yaml'
 import type {
   ProjectInfo,
   VaultChange,
@@ -14,6 +13,7 @@ import type {
   VaultSummary
 } from '@shared/ipc'
 import { isActivePlanning } from '@shared/vaultPlanning'
+import { BOM, MAX_MD_BYTES, searchNotes, splitFrontmatter, tagsOf } from './markdownMeta'
 
 /**
  * Índice do vault do Obsidian: notas .md com frontmatter, tags e texto (para
@@ -21,7 +21,6 @@ import { isActivePlanning } from '@shared/vaultPlanning'
  * Leituras ficam restritas à pasta do vault e a arquivos .md.
  */
 
-const MAX_FILE_BYTES = 512 * 1024
 const READ_CONCURRENCY = 16
 const EMIT_DEBOUNCE_MS = 250
 
@@ -54,39 +53,10 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-const BOM = String.fromCharCode(0xfeff)
-
-function splitFrontmatter(text: string): { fm: Record<string, unknown>; body: string; offset: number } {
-  const t = text.startsWith(BOM) ? text.slice(1) : text
-  if (!t.startsWith('---')) return { fm: {}, body: t, offset: 0 }
-  const m = t.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)
-  if (!m) return { fm: {}, body: t, offset: 0 }
-  let fm: Record<string, unknown> = {}
-  try {
-    const parsed = parseYaml(m[1])
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) fm = parsed as Record<string, unknown>
-  } catch {
-    /* frontmatter inválido: ignora */
-  }
-  const offset = m[0].split('\n').length - 1
-  return { fm, body: t.slice(m[0].length), offset }
-}
-
-function tagsOf(fm: Record<string, unknown>, body: string): string[] {
-  const tags = new Set<string>()
-  const raw = fm['tags'] ?? fm['tag']
-  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[,\s]+/) : []
-  for (const t of list) if (typeof t === 'string' && t.trim()) tags.add(t.trim().replace(/^#/, ''))
-  // Tags inline (#tag), fora de blocos de código.
-  const noCode = body.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '')
-  for (const m of noCode.matchAll(/(?:^|\s)#([\p{L}\p{N}_/-]*\p{L}[\p{L}\p{N}_/-]*)/gu)) tags.add(m[1])
-  return [...tags].slice(0, 30)
-}
-
 async function loadEntry(abs: string): Promise<Entry | null> {
   try {
     const stat = await fs.stat(abs)
-    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return null
+    if (!stat.isFile() || stat.size > MAX_MD_BYTES) return null
     const text = await fs.readFile(abs, 'utf8')
     const rel = toRel(abs)
     const { fm, body } = splitFrontmatter(text)
@@ -257,7 +227,7 @@ export async function readNote(rel: string): Promise<VaultNote | null> {
   if (!abs) return null
   try {
     const stat = await fs.stat(abs)
-    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return null
+    if (!stat.isFile() || stat.size > MAX_MD_BYTES) return null
     const text = await fs.readFile(abs, 'utf8')
     const { fm, body, offset } = splitFrontmatter(text)
     return { path: toRel(abs), title: basename(abs, '.md'), mtime: stat.mtimeMs, body, frontmatter: fm, absPath: abs, bodyLineOffset: offset }
@@ -267,27 +237,7 @@ export async function readNote(rel: string): Promise<VaultNote | null> {
 }
 
 export function searchVault(query: string): VaultSearchHit[] {
-  const q = String(query ?? '').trim().toLowerCase()
-  if (!q) return []
-  const hits: { hit: VaultSearchHit; score: number }[] = []
-  for (const e of entries.values()) {
-    const title = e.meta.title.toLowerCase()
-    const inTitle = title.includes(q)
-    const bodyLower = e.body.toLowerCase()
-    const idx = bodyLower.indexOf(q)
-    if (!inTitle && idx < 0) continue
-    let snippet = ''
-    if (idx >= 0) {
-      const start = Math.max(0, idx - 50)
-      snippet = (start > 0 ? '…' : '') + e.body.slice(start, idx + q.length + 70).replace(/\s+/g, ' ').trim()
-    }
-    const score = (title === q ? 100 : 0) + (title.startsWith(q) ? 40 : 0) + (inTitle ? 30 : 0) + (idx >= 0 ? 5 : 0) + e.meta.mtime / 1e13
-    hits.push({ hit: { path: e.meta.path, title: e.meta.title, snippet }, score })
-  }
-  return hits
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 30)
-    .map((h) => h.hit)
+  return searchNotes(entries.values(), query)
 }
 
 export function getProjectNotes(projectId: string): VaultProjectNote[] {

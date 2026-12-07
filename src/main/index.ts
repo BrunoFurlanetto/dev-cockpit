@@ -30,6 +30,7 @@ import {
   stopVault,
   toggleTask
 } from './vault'
+import { closeProjectDocs, openProjectDocs, readDoc, searchDocs } from './projectDocs'
 import {
   claudeArgs,
   getSessionStates,
@@ -411,6 +412,16 @@ function registerIpc(): void {
   ipcMain.handle(IPC.vaultProjectNotes, (_e, id: unknown) => getProjectNotes(pid(id)))
   ipcMain.handle(IPC.vaultSummary, () => getVaultSummary())
   ipcMain.on(IPC.vaultOpenObsidian, (_e, p: unknown) => openInObsidian(str(p)))
+  // Docs do projeto (modo Projeto do painel Vault).
+  ipcMain.handle(IPC.docsIndex, (_e, id: unknown) => {
+    const root = resolveProjectPath(getConfig().projectsDir, pid(id))
+    if (!root) return null
+    return openProjectDocs(pid(id), root, (change) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.docsChanged, change)
+    })
+  })
+  ipcMain.handle(IPC.docsNote, (_e, id: unknown, p: unknown) => readDoc(pid(id), str(p)))
+  ipcMain.handle(IPC.docsSearch, (_e, id: unknown, q: unknown) => searchDocs(pid(id), str(q)))
   ipcMain.handle(IPC.vaultToggleTask, (_e, p: unknown, line: unknown, checked: unknown) =>
     toggleTask(str(p), Number(line), Boolean(checked))
   )
@@ -590,6 +601,7 @@ if (!gotLock) {
     stopDocker()
     stopClaudeHooks()
     void stopVault()
+    void closeProjectDocs()
     killAll()
   })
   app.on('window-all-closed', () => {

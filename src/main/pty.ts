@@ -47,6 +47,8 @@ export interface SpawnOptions {
   /** Comando executado dentro do shell (sessões 'claude' e 'command'). */
   command?: string
   owner: WebContents
+  /** Links abrem no navegador do cockpit: o Claude Code não trata cliques (o xterm trata). */
+  cockpitLinks?: boolean
   /** Avisar URL local na saída (padrão: só sessões 'command'). Desligado no SSH: o localhost é o remoto. */
   detectUrls?: boolean
   onOutput?: (data: string) => void
@@ -68,6 +70,12 @@ export function spawnSession(opts: SpawnOptions): string {
   const env = { ...process.env } as Record<string, string>
   env.COLORTERM = 'truecolor'
   env.TERM_PROGRAM = 'dev-cockpit'
+  // No modo fullscreen o Claude Code captura o mouse e abre os links ele mesmo (navegador do
+  // sistema). Com os cliques desligados nele, o clique chega ao xterm e o link abre pelo cockpit;
+  // a roda do mouse continua com o Claude. Respeita um valor já definido pelo usuário.
+  if (opts.kind === 'claude' && opts.cockpitLinks && env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS === undefined) {
+    env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
+  }
 
   const pty = nodePty.spawn(shell, args, {
     name: 'xterm-256color',

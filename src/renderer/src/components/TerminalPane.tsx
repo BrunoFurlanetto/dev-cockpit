@@ -89,6 +89,8 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
       cursorBlink: true,
       cursorStyle: 'bar',
       allowProposedApi: true,
+      // Links OSC 8 (hyperlinks que o Claude Code e outros programas emitem): mesmo destino dos links de texto.
+      linkHandler: { activate: (_e, uri) => window.cockpit.shell.openExternal(uri) },
       scrollback: 10_000,
       theme: themeFor(accent)
     })

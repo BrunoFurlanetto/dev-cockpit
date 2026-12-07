@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentInfo, ProjectInfo, PromptHistoryEntry, VaultNote } from '@shared/ipc'
 import { withMention } from '@shared/agents'
+import type { VaultMode } from '@shared/vaultMode'
 import { relativeTime } from '../format'
 import { CloseIcon } from './Icons'
 import { buildPrPrompt, type PromptSource } from '../prPrompt'
@@ -39,7 +40,7 @@ export function pendingTasks(body: string): string[] {
 }
 
 /** De onde vem a nota: vault do Obsidian ou um .md da pasta do projeto (modo Projeto do painel). */
-export type NoteOrigin = 'vault' | 'project'
+export type NoteOrigin = VaultMode
 
 export function buildPrompt(note: VaultNote, mode: Mode, attachNote: boolean, markTasks: boolean, origin: NoteOrigin = 'vault'): string {
   const tasks = pendingTasks(note.body)

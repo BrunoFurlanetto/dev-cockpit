@@ -21,7 +21,7 @@ interface Props {
   onOpenSettings: () => void
   /** Pedido externo (paleta) para abrir uma nota. */
   openRequest?: { path: string; nonce: number }
-  onImplement: (note: VaultNote, origin: 'vault' | 'project') => void
+  onImplement: (note: VaultNote, origin: VaultMode) => void
 }
 
 interface TreeNode {

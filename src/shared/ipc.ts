@@ -1,6 +1,7 @@
 // Tipos e canais compartilhados entre main, preload e renderer.
 import type { ShortcutMap } from './shortcuts'
 import type { ModelPatch, NewestModels } from './models'
+import type { VaultMode } from './vaultMode'
 
 export interface AppConfig {
   projectsDir: string
@@ -149,7 +150,7 @@ export interface PanelLayout {
   vaultRatio: number
   vaultCollapsed: boolean
   /** Origem do painel Vault; sem valor = Vault se configurado, senão Projeto. */
-  vaultMode?: 'vault' | 'project'
+  vaultMode?: VaultMode
   /** Painel de baixo (Docker / To-do) recolhido. */
   dockerCollapsed: boolean
   /** Aba do painel de baixo; sem valor = Docker se o projeto usa Docker, senão To-do. */

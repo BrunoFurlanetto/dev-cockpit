@@ -1,4 +1,4 @@
-import { initialVaultMode } from '@shared/vaultMode'
+import { initialVaultMode, type VaultMode } from '@shared/vaultMode'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   DEFAULT_LAYOUT,
@@ -104,7 +104,7 @@ interface Props {
   claudeStates: Record<string, ClaudeSessionState>
   /** Sessões do Claude desta aba de projeto (para o modal de prompt e os avisos). */
   onClaudeTabs: (tabs: ClaudeTab[]) => void
-  onImplement: (note: VaultNote, origin: 'vault' | 'project') => void
+  onImplement: (note: VaultNote, origin: VaultMode) => void
   /** Comentários de PR marcados para o Claude (abre o modal de prompt). */
   onSendPr: (pr: PullRequestDetail, items: PrSendItem[]) => void
   /** Branch e nº de arquivos alterados (rodapé). */
@@ -741,7 +741,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     target.addEventListener('pointercancel', onUp)
   }
 
-  const setVaultMode = useCallback((vaultMode: 'vault' | 'project') => setLayout({ vaultMode }), [setLayout])
+  const setVaultMode = useCallback((vaultMode: VaultMode) => setLayout({ vaultMode }), [setLayout])
   const bothOpen = !layout.vaultCollapsed && !layout.dockerCollapsed
   const vaultStyle: React.CSSProperties = layout.vaultCollapsed
     ? { flex: `0 0 ${COLLAPSED_H}px` }

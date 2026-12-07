@@ -663,6 +663,7 @@ export function App(): React.JSX.Element {
                   onLayoutSaved={() => setSavedLayouts((s) => (s.has(p.id) ? s : new Set(s).add(p.id)))}
                   request={requests[p.id]}
                   vaultIndex={vaultIndex}
+                  vaultDir={config.vaultDir}
                   vaultChange={vaultChange}
                   onOpenSettings={() => setSettingsOpen(true)}
                   claudeStates={claudeStates}

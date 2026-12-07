@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DocsIndex, ProjectInfo, VaultChange, VaultIndex, VaultNote, VaultProjectNote, VaultSearchHit } from '@shared/ipc'
 import { resolveRelativeMd } from '@shared/mdLinks'
+import type { VaultMode } from '@shared/vaultMode'
 import { relativeTime } from '../format'
 import { ChevronIcon, SearchIcon, VaultIcon } from './Icons'
 import { Markdown, makeLinkResolver } from './Markdown'
@@ -57,7 +58,6 @@ function buildTree(paths: { path: string; title: string }[]): TreeNode {
 
 const STATUS_KEYS = ['status', 'estado']
 
-export type VaultMode = 'vault' | 'project'
 
 interface NoteSource {
   /** Muda quando a origem muda (outro projeto): zera seleção e histórico. */

@@ -26,13 +26,16 @@ let generation = 0
 
 const toRel = (root: string, abs: string): string => relative(root, abs).split(sep).join('/')
 
-async function loadEntry(root: string, abs: string): Promise<Entry | null> {
+/** Entrada do índice para `abs`, só se ele resolve para dentro da raiz (barra symlink/junction para fora). */
+export async function loadDocEntry(root: string, abs: string): Promise<Entry | null> {
+  const rel = toRel(root, abs)
+  const real = await resolveDocPath(root, rel)
+  if (!real) return null
   try {
-    const stat = await fs.stat(abs)
+    const stat = await fs.stat(real)
     if (!stat.isFile() || stat.size > MAX_MD_BYTES) return null
-    const text = await fs.readFile(abs, 'utf8')
+    const text = await fs.readFile(real, 'utf8')
     const { fm, body } = splitFrontmatter(text)
-    const rel = toRel(root, abs)
     return { meta: { path: rel, title: basename(rel, '.md'), mtime: stat.mtimeMs, tags: tagsOf(fm, body), projeto: null }, body }
   } catch {
     return null
@@ -72,7 +75,7 @@ export async function openProjectDocs(projectId: string, root: string, onChange:
   const loaded = new Map<string, Entry>()
   await Promise.all(
     files.map(async (abs) => {
-      const e = await loadEntry(root, abs)
+      const e = await loadDocEntry(root, abs)
       if (e) loaded.set(e.meta.path, e)
     })
   )
@@ -97,7 +100,7 @@ export async function openProjectDocs(projectId: string, root: string, onChange:
     if (removed) entries.delete(rel)
     else {
       if (!entries.has(rel) && entries.size >= MAX_DOC_FILES) return
-      const e = await loadEntry(root, abs)
+      const e = await loadDocEntry(root, abs)
       if (gen !== generation) return
       if (e) entries.set(rel, e)
       else entries.delete(rel)

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { isIgnoredDocDir, resolveDocPath, walkDocs } from '../src/main/projectDocsCore'
-import { closeProjectDocs, openProjectDocs, readDoc, searchDocs } from '../src/main/projectDocs'
+import { closeProjectDocs, loadDocEntry, openProjectDocs, readDoc, searchDocs } from '../src/main/projectDocs'
 
 let root = ''
 let outside = ''
@@ -113,5 +113,15 @@ describe('projectDocs', () => {
     expect(await readDoc('p2', 'README.md')).toBeNull()
     expect(await readDoc('p1', 'apagado.md')).toBeNull()
     expect(searchDocs('p2', 'guia')).toEqual([])
+  })
+})
+
+describe('loadDocEntry', () => {
+  it('indexa arquivo da raiz', async () => {
+    expect((await loadDocEntry(root, join(root, 'docs', 'a.md')))?.meta.path).toBe('docs/a.md')
+  })
+
+  it('não indexa arquivo alcançado por junction para fora da raiz', async () => {
+    expect(await loadDocEntry(root, join(root, 'docs', 'fora', 'segredo.md'))).toBeNull()
   })
 })

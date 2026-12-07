@@ -148,11 +148,29 @@ describe('projectDocs: troca de projeto e concorrência', () => {
     }
   })
 
+  it('troca rápida de projeto: o último pedido vence e só ele fica ativo', async () => {
+    const other = await fs.mkdtemp(join(tmpdir(), 'cockpit-docs3-'))
+    try {
+      await fs.writeFile(join(other, 'OUTRO.md'), '# outro')
+      const pa = openProjectDocs('p1', root, () => {})
+      const pb = openProjectDocs('p2', other, () => {})
+      await Promise.all([pa, pb])
+      expect(await readDoc('p2', 'OUTRO.md')).not.toBeNull()
+      expect(await readDoc('p1', 'README.md')).toBeNull()
+      expect(searchDocs('p2', 'outro').map((h) => h.path)).toEqual(['OUTRO.md'])
+    } finally {
+      await closeProjectDocs()
+      await fs.rm(other, { recursive: true, force: true })
+    }
+  })
+
   it('duas aberturas simultâneas do mesmo projeto devolvem o índice completo', async () => {
     // A segunda chega enquanto a primeira ainda varre a pasta.
     const pa = openProjectDocs('p1', root, () => {})
     await new Promise((r) => setImmediate(r))
-    const [a, b] = await Promise.all([pa, openProjectDocs('p1', root, () => {})])
+    const pb = openProjectDocs('p1', root, () => {})
+    expect(pb).toBe(pa)
+    const [a, b] = await Promise.all([pa, pb])
     expect(a.notes.map((n) => n.path)).toContain('README.md')
     expect(b.notes.map((n) => n.path)).toContain('README.md')
   })

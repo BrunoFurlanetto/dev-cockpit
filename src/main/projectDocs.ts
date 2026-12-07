@@ -61,6 +61,11 @@ function ignoredPath(root: string, abs: string, isDir: boolean): boolean {
 
 export async function closeProjectDocs(): Promise<void> {
   generation++
+  await teardown()
+}
+
+/** Desfaz a abertura atual (watcher, fila, índice) sem mexer na geração. */
+async function teardown(): Promise<void> {
   stopEmit?.()
   stopEmit = null
   eventHandler = null
@@ -86,8 +91,9 @@ export function openProjectDocs(projectId: string, root: string, onChange: (c: D
 }
 
 async function doOpen(projectId: string, root: string, onChange: (c: DocsChange) => void): Promise<DocsIndex> {
-  await closeProjectDocs()
-  const gen = generation
+  // Geração reservada antes de qualquer await: cada abertura tem a sua, mesmo em troca rápida de projeto.
+  const gen = ++generation
+  await teardown()
   const { files, truncated } = await walkDocs(root)
   const loaded = new Map<string, Entry>()
   await Promise.all(

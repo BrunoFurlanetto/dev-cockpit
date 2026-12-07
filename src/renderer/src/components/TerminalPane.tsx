@@ -82,6 +82,8 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
     const host = hostRef.current!
     ensureTerminalBus()
 
+    // Mouse sobre um link (texto ou OSC 8). Ver stripLinkCtrl.
+    let overLink = false
     const term = new Terminal({
       fontFamily: fontStack(fontFamily),
       fontSize,
@@ -90,13 +92,22 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
       cursorStyle: 'bar',
       allowProposedApi: true,
       // Links OSC 8 (hyperlinks que o Claude Code e outros programas emitem): mesmo destino dos links de texto.
-      linkHandler: { activate: (_e, uri) => window.cockpit.shell.openExternal(uri) },
+      linkHandler: {
+        activate: (_e, uri) => window.cockpit.shell.openExternal(uri),
+        hover: () => (overLink = true),
+        leave: () => (overLink = false)
+      },
       scrollback: 10_000,
       theme: themeFor(accent)
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
-    term.loadAddon(new WebLinksAddon((_e, uri) => window.cockpit.shell.openExternal(uri)))
+    term.loadAddon(
+      new WebLinksAddon((_e, uri) => window.cockpit.shell.openExternal(uri), {
+        hover: () => (overLink = true),
+        leave: () => (overLink = false)
+      })
+    )
     term.loadAddon(new SearchAddon())
     term.open(host)
     // Digitação real do usuário (cancela a finalização): teclas e colar, nunca respostas automáticas do terminal.
@@ -106,6 +117,36 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
     const onHostPaste = (): void => cbRef.current.onUserInput?.()
     host.addEventListener('keydown', onHostKey)
     host.addEventListener('paste', onHostPaste)
+    // Ctrl+clique num link: com o mouse capturado (Claude Code em tela cheia) o app recebe o clique
+    // com Ctrl e abre a URL no navegador do sistema. Sobre um link, o clique segue sem Ctrl: o app
+    // não abre nada e o link abre pelo handler do cockpit. Fora de links nada muda (seleção, Ctrl+clique
+    // em caminhos de arquivo etc. continuam com o app).
+    const stripLinkCtrl = (e: MouseEvent): void => {
+      if (!overLink || !e.isTrusted || e.button !== 0 || !(e.ctrlKey || e.metaKey)) return
+      e.stopImmediatePropagation()
+      e.preventDefault()
+      e.target?.dispatchEvent(
+        new MouseEvent(e.type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          view: window,
+          detail: e.detail,
+          screenX: e.screenX,
+          screenY: e.screenY,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey,
+          ctrlKey: false,
+          metaKey: false,
+          button: e.button,
+          buttons: e.buttons
+        })
+      )
+    }
+    const MOUSE_EVENTS = ['mousedown', 'mouseup', 'click'] as const
+    for (const t of MOUSE_EVENTS) host.addEventListener(t, stripLinkCtrl, true)
     termRef.current = term
     fitRef.current = fit
 
@@ -186,6 +227,7 @@ export function TerminalPane({ projectId, kind, continueConversation, claudeSess
       ro.disconnect()
       host.removeEventListener('keydown', onHostKey)
       host.removeEventListener('paste', onHostPaste)
+      for (const t of MOUSE_EVENTS) host.removeEventListener(t, stripLinkCtrl, true)
       detach?.()
       if (ptyIdRef.current) window.cockpit.pty.kill(ptyIdRef.current)
       ptyIdRef.current = null

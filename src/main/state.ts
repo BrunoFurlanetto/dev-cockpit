@@ -259,8 +259,13 @@ export function getPromptHistory(notePath: string): PromptHistoryEntry[] {
   return store().get('promptHistory')[notePath] ?? []
 }
 
+/** Chave válida do histórico de prompts: caminho de .md (qualquer caixa), até 1024 caracteres. */
+export function isPromptHistoryKey(key: unknown): key is string {
+  return typeof key === 'string' && key.toLowerCase().endsWith('.md') && key.length <= 1024
+}
+
 export function savePrompt(notePath: unknown, entry: unknown): PromptHistoryEntry[] {
-  if (typeof notePath !== 'string' || !notePath.endsWith('.md') || notePath.length > 1024) return []
+  if (!isPromptHistoryKey(notePath)) return []
   const e = entry as Partial<PromptHistoryEntry> | null
   if (!e || typeof e.text !== 'string' || !e.text.trim() || typeof e.projectId !== 'string') return getPromptHistory(notePath)
   const clean: PromptHistoryEntry = { ts: Date.now(), projectId: e.projectId.slice(0, 256), text: e.text.slice(0, 50_000) }

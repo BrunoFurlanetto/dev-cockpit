@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { isIgnoredDocDir, resolveDocPath, walkDocs } from '../src/main/projectDocsCore'
-import { closeProjectDocs, loadDocEntry, openProjectDocs, readDoc, searchDocs } from '../src/main/projectDocs'
+import { _docsEventHandlerForTest, closeProjectDocs, loadDocEntry, openProjectDocs, readDoc, searchDocs } from '../src/main/projectDocs'
 
 let root = ''
 let outside = ''
@@ -123,5 +123,55 @@ describe('loadDocEntry', () => {
 
   it('não indexa arquivo alcançado por junction para fora da raiz', async () => {
     expect(await loadDocEntry(root, join(root, 'docs', 'fora', 'segredo.md'))).toBeNull()
+  })
+})
+
+describe('projectDocs: troca de projeto e concorrência', () => {
+  afterEach(() => closeProjectDocs())
+
+  it('evento atrasado do watcher anterior não mexe no índice do projeto novo', async () => {
+    const other = await fs.mkdtemp(join(tmpdir(), 'cockpit-docs2-'))
+    try {
+      await fs.writeFile(join(other, 'README.md'), '# outro')
+      const changes: string[][] = []
+      await openProjectDocs('p1', root, () => {})
+      const stale = _docsEventHandlerForTest()!
+      await openProjectDocs('p2', other, (c) => changes.push(c.paths))
+      await stale(join(root, 'README.md'), true)
+      await new Promise((r) => setTimeout(r, 400))
+      const idx = await openProjectDocs('p2', other, () => {})
+      expect(idx.notes.map((n) => n.path)).toContain('README.md')
+      expect(changes).toEqual([])
+    } finally {
+      await closeProjectDocs()
+      await fs.rm(other, { recursive: true, force: true })
+    }
+  })
+
+  it('troca rápida de projeto: o último pedido vence e só ele fica ativo', async () => {
+    const other = await fs.mkdtemp(join(tmpdir(), 'cockpit-docs3-'))
+    try {
+      await fs.writeFile(join(other, 'OUTRO.md'), '# outro')
+      const pa = openProjectDocs('p1', root, () => {})
+      const pb = openProjectDocs('p2', other, () => {})
+      await Promise.all([pa, pb])
+      expect(await readDoc('p2', 'OUTRO.md')).not.toBeNull()
+      expect(await readDoc('p1', 'README.md')).toBeNull()
+      expect(searchDocs('p2', 'outro').map((h) => h.path)).toEqual(['OUTRO.md'])
+    } finally {
+      await closeProjectDocs()
+      await fs.rm(other, { recursive: true, force: true })
+    }
+  })
+
+  it('duas aberturas simultâneas do mesmo projeto devolvem o índice completo', async () => {
+    // A segunda chega enquanto a primeira ainda varre a pasta.
+    const pa = openProjectDocs('p1', root, () => {})
+    await new Promise((r) => setImmediate(r))
+    const pb = openProjectDocs('p1', root, () => {})
+    expect(pb).toBe(pa)
+    const [a, b] = await Promise.all([pa, pb])
+    expect(a.notes.map((n) => n.path)).toContain('README.md')
+    expect(b.notes.map((n) => n.path)).toContain('README.md')
   })
 })

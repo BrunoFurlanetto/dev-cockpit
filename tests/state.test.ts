@@ -1,5 +1,5 @@
 vi.mock('electron-store', () => ({ default: class {} }))
-import { sanitizeLayout, sanitizeSession } from '../src/main/state'
+import { isPromptHistoryKey, sanitizeLayout, sanitizeSession } from '../src/main/state'
 
 const SID = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
 
@@ -31,5 +31,18 @@ describe('sanitizeLayout', () => {
 
   it('descarta vaultMode inválido', () => {
     expect('vaultMode' in sanitizeLayout({ vaultMode: 'x' })).toBe(false)
+  })
+})
+
+describe('isPromptHistoryKey', () => {
+  it('aceita .md em qualquer caixa', () => {
+    expect(isPromptHistoryKey('docs/a.md')).toBe(true)
+    expect(isPromptHistoryKey('projeto:C:/p/README.MD')).toBe(true)
+  })
+
+  it('rejeita o resto', () => {
+    expect(isPromptHistoryKey('a.txt')).toBe(false)
+    expect(isPromptHistoryKey(42)).toBe(false)
+    expect(isPromptHistoryKey('x'.repeat(1030) + '.md')).toBe(false)
   })
 })

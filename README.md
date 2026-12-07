@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/version-1.6.0-5EE1F0?style=flat-square&labelColor=0B1016" alt="Version 1.6.0" />
+  <img src="https://img.shields.io/badge/version-1.6.1-5EE1F0?style=flat-square&labelColor=0B1016" alt="Version 1.6.1" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5EE1F0?style=flat-square&labelColor=0B1016" alt="Platform: Windows 10 | 11" />
   <a href="https://github.com/BrunoFurlanetto/dev-cockpit/commits/main"><img src="https://img.shields.io/github/last-commit/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="Last commit" /></a>
 </p>

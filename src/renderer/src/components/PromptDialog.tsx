@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentInfo, ProjectInfo, PromptHistoryEntry, VaultNote } from '@shared/ipc'
 import { withMention } from '@shared/agents'
+import type { VaultMode } from '@shared/vaultMode'
 import { relativeTime } from '../format'
 import { CloseIcon } from './Icons'
 import { buildPrPrompt, type PromptSource } from '../prPrompt'
@@ -38,14 +39,22 @@ export function pendingTasks(body: string): string[] {
   return out
 }
 
-export function buildPrompt(note: VaultNote, mode: Mode, attachNote: boolean, markTasks: boolean): string {
+/** De onde vem a nota: vault do Obsidian ou um .md da pasta do projeto (modo Projeto do painel). */
+export type NoteOrigin = VaultMode
+
+export function buildPrompt(note: VaultNote, mode: Mode, attachNote: boolean, markTasks: boolean, origin: NoteOrigin = 'vault'): string {
   const tasks = pendingTasks(note.body)
+  const fromProject = origin === 'project'
   const parts: string[] = []
-  parts.push(`Implemente a partir da nota [[${note.title}]] do vault (${note.absPath}).`)
+  parts.push(
+    fromProject
+      ? `Implemente a partir do arquivo \`${note.path}\` do projeto (${note.absPath}).`
+      : `Implemente a partir da nota [[${note.title}]] do vault (${note.absPath}).`
+  )
   if (tasks.length) {
     parts.push(['Tarefas pendentes:', ...tasks.map((t) => `- ${t}`)].join('\n'))
   } else {
-    parts.push('A nota não tem tarefas pendentes marcadas; siga o objetivo descrito nela.')
+    parts.push(`${fromProject ? 'O arquivo' : 'A nota'} não tem tarefas pendentes marcadas; siga o objetivo descrito ${fromProject ? 'nele' : 'nela'}.`)
   }
   parts.push(
     mode === 'plan'
@@ -54,13 +63,18 @@ export function buildPrompt(note: VaultNote, mode: Mode, attachNote: boolean, ma
   )
   if (markTasks && tasks.length) {
     parts.push(
-      `Ao concluir cada tarefa, marque-a como feita na própria nota editando o arquivo ${note.absPath} (troque "- [ ]" por "- [x]" na linha da tarefa, sem mudar o resto do arquivo).`
+      `Ao concluir cada tarefa, marque-a como feita ${fromProject ? 'no próprio arquivo' : 'na própria nota'} editando ${note.absPath} (troque "- [ ]" por "- [x]" na linha da tarefa, sem mudar o resto do arquivo).`
     )
   }
   if (attachNote) {
-    parts.push(`Conteúdo da nota:\n---\n${note.body.trim()}\n---`)
+    parts.push(`Conteúdo ${fromProject ? 'do arquivo' : 'da nota'}:\n---\n${note.body.trim()}\n---`)
   }
   return parts.join('\n\n')
+}
+
+/** Chave do histórico de prompts: caminho da nota no vault; docs do projeto têm chave própria (não colidem com o vault). */
+export function promptHistoryKey(note: VaultNote, origin: NoteOrigin = 'vault'): string {
+  return origin === 'project' ? `projeto:${note.absPath}` : note.path
 }
 
 export function PromptDialog({ source, projects, defaultProjectId, sessionsByProject, onSend, onClose }: Props): React.JSX.Element {
@@ -76,7 +90,7 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
   const [agentHow, setAgentHow] = useState<AgentHow>('session')
   const note = source.kind === 'note' ? source.note : null
   const generated = useMemo(
-    () => (source.kind === 'note' ? buildPrompt(source.note, mode, attachNote, markTasks) : buildPrPrompt(source.pr, source.items, mode)),
+    () => (source.kind === 'note' ? buildPrompt(source.note, mode, attachNote, markTasks, source.origin) : buildPrPrompt(source.pr, source.items, mode)),
     [source, mode, attachNote, markTasks]
   )
   const [text, setText] = useState(generated)
@@ -91,7 +105,7 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
   }, [generated, edited])
 
   // Histórico só para notas (a chave é o caminho da nota).
-  const historyKey = note?.path ?? null
+  const historyKey = source.kind === 'note' ? promptHistoryKey(source.note, source.origin) : null
   useEffect(() => {
     if (historyKey) void window.cockpit.prompts.history(historyKey).then(setHistory)
     textRef.current?.focus()

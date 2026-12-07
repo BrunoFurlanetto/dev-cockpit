@@ -21,7 +21,7 @@ interface Props {
   onOpenSettings: () => void
   /** Pedido externo (paleta) para abrir uma nota. */
   openRequest?: { path: string; nonce: number }
-  onImplement: (note: VaultNote) => void
+  onImplement: (note: VaultNote, origin: VaultMode) => void
 }
 
 interface TreeNode {
@@ -428,7 +428,7 @@ export function VaultPanel(props: Props): React.JSX.Element {
                       }
                 }
               />
-              <button className="implement-btn" onClick={() => onImplement(note)}>
+              <button className="implement-btn" onClick={() => onImplement(note, mode)}>
                 Implementar com Claude
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
                   <path d="M5 12h14M13 6l6 6-6 6" />

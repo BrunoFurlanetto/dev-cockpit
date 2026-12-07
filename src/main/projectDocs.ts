@@ -20,8 +20,12 @@ interface Entry {
 let current: { projectId: string; root: string; truncated: boolean } | null = null
 let entries = new Map<string, Entry>()
 let watcher: FSWatcher | null = null
-let pending = new Set<string>()
-let emitTimer: NodeJS.Timeout | null = null
+/** Cancela o debounce de notificações da abertura atual. */
+let stopEmit: (() => void) | null = null
+/** Abertura em andamento: outra chamada para o mesmo projeto reaproveita a mesma varredura. */
+let opening: { projectId: string; root: string; promise: Promise<DocsIndex> } | null = null
+/** Handler de eventos do watcher atual (exposto só para testes). */
+let eventHandler: ((abs: string, removed: boolean) => Promise<void>) | null = null
 let generation = 0
 
 const toRel = (root: string, abs: string): string => relative(root, abs).split(sep).join('/')
@@ -57,9 +61,9 @@ function ignoredPath(root: string, abs: string, isDir: boolean): boolean {
 
 export async function closeProjectDocs(): Promise<void> {
   generation++
-  if (emitTimer) clearTimeout(emitTimer)
-  emitTimer = null
-  pending = new Set()
+  stopEmit?.()
+  stopEmit = null
+  eventHandler = null
   const w = watcher
   watcher = null
   current = null
@@ -67,8 +71,21 @@ export async function closeProjectDocs(): Promise<void> {
   if (w) await w.close()
 }
 
-export async function openProjectDocs(projectId: string, root: string, onChange: (c: DocsChange) => void): Promise<DocsIndex> {
-  if (current && current.projectId === projectId && current.root === root) return snapshot()
+export function _docsEventHandlerForTest(): ((abs: string, removed: boolean) => Promise<void>) | null {
+  return eventHandler
+}
+
+export function openProjectDocs(projectId: string, root: string, onChange: (c: DocsChange) => void): Promise<DocsIndex> {
+  if (current && current.projectId === projectId && current.root === root) return Promise.resolve(snapshot())
+  if (opening && opening.projectId === projectId && opening.root === root) return opening.promise
+  const promise = doOpen(projectId, root, onChange).finally(() => {
+    if (opening?.promise === promise) opening = null
+  })
+  opening = { projectId, root, promise }
+  return promise
+}
+
+async function doOpen(projectId: string, root: string, onChange: (c: DocsChange) => void): Promise<DocsIndex> {
   await closeProjectDocs()
   const gen = generation
   const { files, truncated } = await walkDocs(root)
@@ -87,6 +104,13 @@ export async function openProjectDocs(projectId: string, root: string, onChange:
   current = { projectId, root, truncated }
   entries = loaded
 
+  // Fila de notificações própria desta abertura: eventos de um watcher antigo nunca caem aqui.
+  let pending = new Set<string>()
+  let emitTimer: NodeJS.Timeout | null = null
+  stopEmit = () => {
+    if (emitTimer) clearTimeout(emitTimer)
+    emitTimer = null
+  }
   const flush = (): void => {
     emitTimer = null
     if (gen !== generation || pending.size === 0) return
@@ -95,7 +119,7 @@ export async function openProjectDocs(projectId: string, root: string, onChange:
     onChange({ projectId, paths })
   }
   const touched = async (abs: string, removed: boolean): Promise<void> => {
-    if (!abs.toLowerCase().endsWith('.md')) return
+    if (gen !== generation || !abs.toLowerCase().endsWith('.md')) return
     const rel = toRel(root, abs)
     if (removed) entries.delete(rel)
     else {
@@ -108,6 +132,7 @@ export async function openProjectDocs(projectId: string, root: string, onChange:
     pending.add(rel)
     if (!emitTimer) emitTimer = setTimeout(flush, EMIT_DEBOUNCE_MS)
   }
+  eventHandler = touched
   watcher = watch(root, {
     ignoreInitial: true,
     followSymlinks: false,

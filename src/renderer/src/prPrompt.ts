@@ -2,7 +2,7 @@ import type { PullRequestDetail, VaultNote } from '@shared/ipc'
 import type { PrSendItem } from './components/PullRequestsPanel'
 
 /** Origem do modal de prompt: nota do vault ou comentários de um PR. */
-export type PromptSource = { kind: 'note'; note: VaultNote } | { kind: 'pr'; pr: PullRequestDetail; items: PrSendItem[] }
+export type PromptSource = { kind: 'note'; note: VaultNote; origin?: 'vault' | 'project' } | { kind: 'pr'; pr: PullRequestDetail; items: PrSendItem[] }
 
 /**
  * Remove caracteres de controle (menos tab e quebra de linha), DEL e ESC.

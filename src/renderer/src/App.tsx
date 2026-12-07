@@ -668,7 +668,7 @@ export function App(): React.JSX.Element {
                   onOpenSettings={() => setSettingsOpen(true)}
                   claudeStates={claudeStates}
                   onClaudeTabs={(tabs) => setClaudeTabs((m) => ({ ...m, [p.id]: tabs }))}
-                  onImplement={(note) => setPrompt({ source: { kind: 'note', note }, projectId: p.id })}
+                  onImplement={(note, origin) => setPrompt({ source: { kind: 'note', note, origin }, projectId: p.id })}
                   onSendPr={(pr, items) => setPrompt({ source: { kind: 'pr', pr, items }, projectId: p.id })}
                   shortcuts={shortcuts}
                   terminalFont={{ family: config.terminalFontFamily, size: config.terminalFontSize }}

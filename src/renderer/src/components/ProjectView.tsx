@@ -104,7 +104,7 @@ interface Props {
   claudeStates: Record<string, ClaudeSessionState>
   /** Sessões do Claude desta aba de projeto (para o modal de prompt e os avisos). */
   onClaudeTabs: (tabs: ClaudeTab[]) => void
-  onImplement: (note: VaultNote) => void
+  onImplement: (note: VaultNote, origin: 'vault' | 'project') => void
   /** Comentários de PR marcados para o Claude (abre o modal de prompt). */
   onSendPr: (pr: PullRequestDetail, items: PrSendItem[]) => void
   /** Branch e nº de arquivos alterados (rodapé). */

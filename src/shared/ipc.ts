@@ -148,6 +148,8 @@ export interface PanelLayout {
   /** Fração da altura da coluna direita ocupada pelo Vault (0–1). */
   vaultRatio: number
   vaultCollapsed: boolean
+  /** Origem do painel Vault; sem valor = Vault se configurado, senão Projeto. */
+  vaultMode?: 'vault' | 'project'
   /** Painel de baixo (Docker / To-do) recolhido. */
   dockerCollapsed: boolean
   /** Aba do painel de baixo; sem valor = Docker se o projeto usa Docker, senão To-do. */

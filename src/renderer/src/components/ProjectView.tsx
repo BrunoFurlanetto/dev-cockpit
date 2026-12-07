@@ -737,6 +737,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     target.addEventListener('pointercancel', onUp)
   }
 
+  const setVaultMode = useCallback((vaultMode: 'vault' | 'project') => setLayout({ vaultMode }), [setLayout])
   const bothOpen = !layout.vaultCollapsed && !layout.dockerCollapsed
   const vaultStyle: React.CSSProperties = layout.vaultCollapsed
     ? { flex: `0 0 ${COLLAPSED_H}px` }
@@ -1178,6 +1179,8 @@ export function ProjectView(props: Props): React.JSX.Element {
                 visible={active && !layout.vaultCollapsed}
                 collapsed={layout.vaultCollapsed}
                 style={vaultStyle}
+                mode={layout.vaultMode ?? (vaultIndex ? 'vault' : 'project')}
+                onModeChange={setVaultMode}
                 onToggleCollapse={() => setLayout({ vaultCollapsed: !layout.vaultCollapsed })}
                 onOpenSettings={onOpenSettings}
                 openRequest={vaultRequest}

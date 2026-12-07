@@ -186,18 +186,22 @@ export function touchProject(projectId: unknown): Record<string, number> {
 
 // ---------- Layout ----------
 
-export function setLayout(projectId: unknown, input: unknown): void {
-  if (!isId(projectId) || !input || typeof input !== 'object') return
-  const raw = input as Partial<PanelLayout>
-  const layout: PanelLayout = {
+export function sanitizeLayout(input: unknown): PanelLayout {
+  const raw = (input && typeof input === 'object' ? input : {}) as Partial<PanelLayout>
+  return {
     rightWidth: clamp(raw.rightWidth, 240, 4000, DEFAULT_LAYOUT.rightWidth),
     rightHidden: Boolean(raw.rightHidden),
     vaultRatio: clamp(raw.vaultRatio, 0.1, 0.9, DEFAULT_LAYOUT.vaultRatio),
     vaultCollapsed: Boolean(raw.vaultCollapsed),
     dockerCollapsed: Boolean(raw.dockerCollapsed),
-    ...(raw.bottomTab === 'docker' || raw.bottomTab === 'todo' ? { bottomTab: raw.bottomTab } : {})
+    ...(raw.bottomTab === 'docker' || raw.bottomTab === 'todo' ? { bottomTab: raw.bottomTab } : {}),
+    ...(raw.vaultMode === 'vault' || raw.vaultMode === 'project' ? { vaultMode: raw.vaultMode } : {})
   }
-  store().set('layouts', { ...store().get('layouts'), [projectId]: layout })
+}
+
+export function setLayout(projectId: unknown, input: unknown): void {
+  if (!isId(projectId) || !input || typeof input !== 'object') return
+  store().set('layouts', { ...store().get('layouts'), [projectId]: sanitizeLayout(input) })
 }
 
 export function getInitialState(): InitialState {

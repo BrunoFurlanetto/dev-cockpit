@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/version-1.6.3-5EE1F0?style=flat-square&labelColor=0B1016" alt="Version 1.6.3" />
+  <img src="https://img.shields.io/badge/version-1.7.0-5EE1F0?style=flat-square&labelColor=0B1016" alt="Version 1.7.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5EE1F0?style=flat-square&labelColor=0B1016" alt="Platform: Windows 10 | 11" />
   <a href="https://github.com/BrunoFurlanetto/dev-cockpit/commits/main"><img src="https://img.shields.io/github/last-commit/BrunoFurlanetto/dev-cockpit?style=flat-square&labelColor=0B1016&color=5EE1F0" alt="Last commit" /></a>
 </p>
@@ -28,6 +28,7 @@
 ## Features
 
 - **Project home** — every subfolder of your projects folder becomes a card with description, detected stack, git branch, Docker status, linked vault notes, hours this week and last access. Pin the projects you are working on; filter by recent, Docker, vault notes or tag.
+- **Clone from GitHub** — `+ clonar` on the project home takes just the repository link (HTTPS, SSH or any page inside the repo), clones it into your projects folder with progress and cancel, and opens it in a tab. Private repositories use the GitHub login already saved in Git Credential Manager.
 - **Terminal** — xterm.js + node-pty with several sessions per project (Claude Code and PowerShell), always started in the project folder. Each Claude tab gets its own session id, so "continue conversation" resumes *that* tab's conversation after a restart.
 - **Commands** — detected from `manage.py`, `package.json` scripts, `Makefile` targets and `docker-compose.yml`, plus your own custom commands. Each runs in its own tab with running/stopped state; when a dev server starts listening, the cockpit offers to open the URL.
 - **SSH servers** — an `ssh` button in the terminal bar keeps a list of servers per project (name, user, host, port) and opens each connection in its own tab. The password is optional: it is encrypted with Windows DPAPI (`safeStorage`), never reaches the UI and is typed by the cockpit at the first `ssh` password prompt only. If system encryption is unavailable the password is not saved; an SSH key (or ssh-agent) remains the most secure option.

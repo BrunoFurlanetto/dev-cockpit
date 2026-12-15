@@ -436,11 +436,21 @@ export interface TodoItem {
   doneAt: number | null
 }
 
+export interface CloneProgress {
+  phase: string
+  percent: number
+}
+
+export type CloneResult = { ok: true; projectId: string } | { ok: false; canceled: boolean; message: string }
+
 export const IPC = {
   configGet: 'config:get',
   configSet: 'config:set',
   dialogPickFolder: 'dialog:pick-folder',
   projectsList: 'projects:list',
+  projectsClone: 'projects:clone',
+  projectsCloneCancel: 'projects:clone-cancel',
+  projectsCloneProgress: 'projects:clone-progress',
   ptyCreate: 'pty:create',
   ptyWrite: 'pty:write',
   ptyResize: 'pty:resize',
@@ -670,6 +680,10 @@ export interface CockpitApi {
   }
   projects: {
     list(): Promise<ProjectInfo[]>
+    /** Clona um repositório do GitHub (pelo link) para a pasta de projetos. */
+    clone(link: string): Promise<CloneResult>
+    cancelClone(): void
+    onCloneProgress(cb: (p: CloneProgress) => void): () => void
   }
   pty: {
     create(opts: PtyCreateOptions): Promise<PtyCreated>

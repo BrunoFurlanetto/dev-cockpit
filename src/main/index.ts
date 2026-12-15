@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Notification, screen, shell } from 'electron'
-import { IPC, type AppConfig, type ContainerAction, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
+import { IPC, type AppConfig, type CloneResult, type ContainerAction, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
 import { getConfig, isConfigured, setConfig } from './config'
 import { listProjects, resolveProjectPath } from './projects'
 import {
@@ -47,6 +47,8 @@ import {
 import { codegraphAvailable, ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
 import { applyAgents, applyModels, listAgents, scanAgents, scanModels, undoAgents } from './agentTools'
 import { isAgentName } from '@shared/agents'
+import { parseCloneLink } from '@shared/cloneLink'
+import { cancelClone, cloneRepo } from './clone'
 import { psQuote } from './codegraphCore'
 import { listPullRequests, pullRequestDetail, setGithubToken } from './github'
 import { obsidianStatus, openObsidian, openObsidianAtStartup, waitObsidianReady } from './obsidian'
@@ -246,6 +248,16 @@ function registerIpc(): void {
     setVaultProjects(list)
     return list
   })
+
+  ipcMain.handle(IPC.projectsClone, async (e, link: string): Promise<CloneResult> => {
+    const target = parseCloneLink(String(link ?? ''))
+    if (!target) return { ok: false, canceled: false, message: 'Link do GitHub inválido.' }
+    const sender = e.sender
+    return cloneRepo(getConfig().projectsDir, target, (p) => {
+      if (!sender.isDestroyed()) sender.send(IPC.projectsCloneProgress, p)
+    })
+  })
+  ipcMain.on(IPC.projectsCloneCancel, () => cancelClone())
 
   ipcMain.handle(IPC.ptyCreate, async (e, opts: PtyCreateOptions): Promise<PtyCreated> => {
     const cfg = getConfig()
@@ -602,6 +614,7 @@ if (!gotLock) {
     stopClaudeHooks()
     void stopVault()
     void closeProjectDocs()
+    cancelClone()
     killAll()
   })
   app.on('window-all-closed', () => {

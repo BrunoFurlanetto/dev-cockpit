@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   IPC,
+  type CloneProgress,
   type CockpitApi,
   type DockerLogLine,
   type DockerSummary,
@@ -30,7 +31,10 @@ const api: CockpitApi = {
     pickFolder: (title, defaultPath) => ipcRenderer.invoke(IPC.dialogPickFolder, title, defaultPath)
   },
   projects: {
-    list: () => ipcRenderer.invoke(IPC.projectsList)
+    list: () => ipcRenderer.invoke(IPC.projectsList),
+    clone: (link) => ipcRenderer.invoke(IPC.projectsClone, link),
+    cancelClone: () => ipcRenderer.send(IPC.projectsCloneCancel),
+    onCloneProgress: (cb) => subscribe<[CloneProgress]>(IPC.projectsCloneProgress, cb)
   },
   pty: {
     create: (opts) => ipcRenderer.invoke(IPC.ptyCreate, opts),

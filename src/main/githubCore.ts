@@ -1,4 +1,5 @@
 // Partes puras da consulta de PRs (sem electron): remote, credencial, GraphQL e normalização.
+import { parseCloneLink, type CloneTarget } from '@shared/cloneLink'
 import type { PrComment, PrErrorKind, PrReview, PrReviewThread, PullRequestDetail, PullRequestList, PullRequestSummary } from '@shared/ipc'
 
 export class GithubError extends Error {
@@ -178,4 +179,39 @@ export async function withTokenFallback<T>(sources: (() => Promise<string | null
     }
   }
   throw last ?? new GithubError('no-token', 'Nenhuma credencial do GitHub encontrada')
+}
+
+/** Resposta de erro de `POST /user/repos` → mensagem para o usuário. Nunca inclui o token. */
+export function createRepoErrorMessage(status: number, body: unknown): string {
+  const json: Json = body && typeof body === 'object' ? body : {}
+  if (status === 401) return 'Credencial do GitHub inválida ou expirada. Entre de novo pelo Git Credential Manager ou troque o token.'
+  // Token sem escopo de criação pode vir como 403 ou 404.
+  if (status === 403 || status === 404) {
+    return 'A credencial do GitHub não pode criar repositórios. O token precisa do escopo "repo" (ou "public_repo" para repositórios públicos).'
+  }
+  if (status === 422) {
+    const errors: string[] = Array.isArray(json.errors) ? json.errors.map((e: Json) => str(e?.message)).filter(Boolean) : []
+    if (errors.some((m) => /already exists/i.test(m))) return 'Já existe um repositório com esse nome na sua conta.'
+    const detail = errors.join('; ') || str(json.message)
+    if (detail) return `O GitHub recusou a criação: ${detail}`
+  }
+  return `O GitHub respondeu ${status} ao criar o repositório.`
+}
+
+export interface CreatedRepo extends CloneTarget {
+  htmlUrl: string
+}
+
+/**
+ * Resposta de `POST /user/repos` → alvo de clone. A URL é remontada a partir de
+ * owner.login e name validados; clone_url e html_url da resposta são ignorados.
+ */
+export function parseCreatedRepo(body: unknown): CreatedRepo | null {
+  const json: Json = body && typeof body === 'object' ? body : {}
+  const owner = str(json.owner?.login)
+  const name = str(json.name)
+  if (!owner || !name) return null
+  const target = parseCloneLink(`https://github.com/${owner}/${name}`)
+  if (!target || target.owner !== owner || target.repo !== name) return null
+  return { ...target, htmlUrl: `https://github.com/${owner}/${name}` }
 }

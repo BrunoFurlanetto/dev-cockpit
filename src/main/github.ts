@@ -3,7 +3,7 @@ import { existsSync, promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import type { PrResult, PullRequestDetail, PullRequestList } from '@shared/ipc'
-import { GithubError, withTokenFallback, normalizePrDetail, normalizePrList, parseCredentialOutput, parseGithubRemote, PR_DETAIL_QUERY, PR_LIST_QUERY } from './githubCore'
+import { createRepoErrorMessage, parseCreatedRepo, type CreatedRepo, GithubError, withTokenFallback, normalizePrDetail, normalizePrList, parseCredentialOutput, parseGithubRemote, PR_DETAIL_QUERY, PR_LIST_QUERY } from './githubCore'
 
 /**
  * PRs abertos do projeto, só leitura, via GraphQL do GitHub.
@@ -110,4 +110,45 @@ export function listPullRequests(cwd: string): Promise<PrResult<PullRequestList>
 
 export function pullRequestDetail(cwd: string, number: number): Promise<PrResult<PullRequestDetail>> {
   return withRepo(cwd, async (token, owner, repo) => normalizePrDetail(await graphql(token, PR_DETAIL_QUERY, { owner, repo, number })))
+}
+
+/**
+ * Cria um repositório privado ou público na conta do usuário, com README inicial
+ * (auto_init) para que o clone seguinte já tenha uma branch. 401/403/404 passam
+ * para a próxima credencial; a mensagem final nunca inclui o token.
+ */
+export async function createRepository(name: string, isPrivate: boolean): Promise<{ ok: true; repo: CreatedRepo } | { ok: false; message: string }> {
+  try {
+    const repo = await withTokenFallback([credentialToken, manualToken], async (token) => {
+      let res: Response
+      try {
+        res = await fetch('https://api.github.com/user/repos', {
+          method: 'POST',
+          headers: {
+            Authorization: `bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+            'User-Agent': 'dev-cockpit'
+          },
+          body: JSON.stringify({ name, private: isPrivate, auto_init: true })
+        })
+      } catch (err) {
+        throw new GithubError('network', `Sem conexão com o GitHub (${err instanceof Error ? err.message : 'erro de rede'}).`)
+      }
+      const body: unknown = await res.json().catch(() => null)
+      if (res.status === 401) throw new GithubError('auth', createRepoErrorMessage(401, body))
+      if (res.status === 403 || res.status === 404) throw new GithubError('forbidden', createRepoErrorMessage(res.status, body))
+      if (res.status !== 201) throw new GithubError('network', createRepoErrorMessage(res.status, body))
+      const created = parseCreatedRepo(body)
+      if (!created) throw new GithubError('network', 'O GitHub criou o repositório, mas a resposta veio num formato inesperado.')
+      return created
+    })
+    return { ok: true, repo }
+  } catch (err) {
+    if (err instanceof GithubError && err.kind === 'no-token') {
+      return { ok: false, message: 'Nenhuma credencial do GitHub encontrada. Entre pelo Git Credential Manager ou configure um token.' }
+    }
+    if (err instanceof GithubError) return { ok: false, message: err.message }
+    return { ok: false, message: 'Falha ao criar o repositório no GitHub.' }
+  }
 }

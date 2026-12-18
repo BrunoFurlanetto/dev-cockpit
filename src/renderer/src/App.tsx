@@ -21,6 +21,7 @@ import { TitleBar } from './components/TitleBar'
 import { Setup, type Section } from './components/Setup'
 import { Home } from './components/Home'
 import { CloneDialog } from './components/CloneDialog'
+import { CreateRepoDialog } from './components/CreateRepoDialog'
 import { ProjectView, type ClaudeTab } from './components/ProjectView'
 import type { PromptSource } from './prPrompt'
 import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './components/PromptDialog'
@@ -162,6 +163,7 @@ export function App(): React.JSX.Element {
   const [savedLayouts, setSavedLayouts] = useState<Set<string>>(new Set())
   const [time, setTime] = useState<TimeSummary>({ today: {}, week: {} })
   const [cloneOpen, setCloneOpen] = useState(false)
+  const [createRepoOpen, setCreateRepoOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [docker, setDocker] = useState<DockerSummary | null>(null)
   const [vaultIndex, setVaultIndex] = useState<VaultIndex | null>(null)
@@ -334,6 +336,7 @@ export function App(): React.JSX.Element {
 
   const onCloned = async (projectId: string): Promise<void> => {
     setCloneOpen(false)
+    setCreateRepoOpen(false)
     const list = await window.cockpit.projects.list()
     setProjects(list)
     const p = list.find((x) => x.id === projectId)
@@ -605,6 +608,7 @@ export function App(): React.JSX.Element {
     action('browser', 'Abrir janela do navegador', () => window.cockpit.browser.open(), formatCombo(shortcuts.browser), 'browser chrome web')
     action('refresh', 'Atualizar lista de projetos', () => void loadProjects(), undefined, 'recarregar pasta')
     action('clone', 'Clonar projeto do GitHub', () => setCloneOpen(true), undefined, 'git clone repositório baixar link')
+    action('create-repo', 'Novo repositório no GitHub', () => setCreateRepoOpen(true), undefined, 'criar novo repositório projeto github repo')
     action('settings', 'Configurações', () => setSettingsOpen(true), formatCombo(shortcuts.settings), 'pastas acento vault atalhos fonte')
   }
 
@@ -660,6 +664,7 @@ export function App(): React.JSX.Element {
                 onSettings={() => setSettingsOpen(true)}
                 onRefresh={() => void loadProjects()}
                 onClone={() => setCloneOpen(true)}
+                onCreateRepo={() => setCreateRepoOpen(true)}
               />
             </div>
             {/* Projetos abertos ficam montados (escondidos) para manter as sessões vivas. */}
@@ -721,6 +726,9 @@ export function App(): React.JSX.Element {
         )}
 
         {cloneOpen && config && <CloneDialog projectsDir={config.projectsDir} onCloned={(id) => void onCloned(id)} onClose={() => setCloneOpen(false)} />}
+        {createRepoOpen && config && (
+          <CreateRepoDialog projectsDir={config.projectsDir} onCreated={(id) => void onCloned(id)} onClose={() => setCreateRepoOpen(false)} />
+        )}
 
         {paletteOpen && (
           <Palette

@@ -34,7 +34,8 @@ const api: CockpitApi = {
     list: () => ipcRenderer.invoke(IPC.projectsList),
     clone: (link) => ipcRenderer.invoke(IPC.projectsClone, link),
     cancelClone: () => ipcRenderer.send(IPC.projectsCloneCancel),
-    onCloneProgress: (cb) => subscribe<[CloneProgress]>(IPC.projectsCloneProgress, cb)
+    onCloneProgress: (cb) => subscribe<[CloneProgress]>(IPC.projectsCloneProgress, cb),
+    createRepo: (name, isPrivate) => ipcRenderer.invoke(IPC.projectsCreateRepo, name, isPrivate)
   },
   pty: {
     create: (opts) => ipcRenderer.invoke(IPC.ptyCreate, opts),

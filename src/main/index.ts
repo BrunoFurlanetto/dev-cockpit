@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Notification, screen, shell } from 'electron'
-import { IPC, type AppConfig, type CloneResult, type ContainerAction, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
+import { IPC, type AppConfig, type CloneResult, type CreateRepoResult, type ContainerAction, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
 import { getConfig, isConfigured, setConfig } from './config'
 import { listProjects, resolveProjectPath } from './projects'
 import {
@@ -48,9 +48,10 @@ import { codegraphAvailable, ensureIndex, graphStatus, initCodegraph, reindex } 
 import { applyAgents, applyModels, listAgents, scanAgents, scanModels, undoAgents } from './agentTools'
 import { isAgentName } from '@shared/agents'
 import { parseCloneLink } from '@shared/cloneLink'
-import { cancelClone, cloneRepo } from './clone'
+import { cancelClone, cloneBusy, cloneRepo } from './clone'
+import { cancelCreate, createAndClone } from './createRepo'
 import { psQuote } from './codegraphCore'
-import { listPullRequests, pullRequestDetail, setGithubToken } from './github'
+import { createRepository, listPullRequests, pullRequestDetail, setGithubToken } from './github'
 import { obsidianStatus, openObsidian, openObsidianAtStartup, waitObsidianReady } from './obsidian'
 import {
   activate as browserActivate,
@@ -257,7 +258,22 @@ function registerIpc(): void {
       if (!sender.isDestroyed()) sender.send(IPC.projectsCloneProgress, p)
     })
   })
-  ipcMain.on(IPC.projectsCloneCancel, () => cancelClone())
+  ipcMain.on(IPC.projectsCloneCancel, () => {
+    cancelCreate()
+    cancelClone()
+  })
+  ipcMain.handle(IPC.projectsCreateRepo, async (e, name: unknown, isPrivate: unknown): Promise<CreateRepoResult> => {
+    const sender = e.sender
+    const projectsDir = getConfig().projectsDir
+    return createAndClone(projectsDir, String(name ?? ''), isPrivate !== false, {
+      create: createRepository,
+      clone: (target) =>
+        cloneRepo(projectsDir, target, (p) => {
+          if (!sender.isDestroyed()) sender.send(IPC.projectsCloneProgress, p)
+        }),
+      cloneBusy
+    })
+  })
 
   ipcMain.handle(IPC.ptyCreate, async (e, opts: PtyCreateOptions): Promise<PtyCreated> => {
     const cfg = getConfig()
@@ -614,6 +630,7 @@ if (!gotLock) {
     stopClaudeHooks()
     void stopVault()
     void closeProjectDocs()
+    cancelCreate()
     cancelClone()
     killAll()
   })

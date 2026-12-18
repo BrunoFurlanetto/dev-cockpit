@@ -30,6 +30,8 @@ function killTree(child: ChildProcess): void {
   } else child.kill()
 }
 
+export const cloneBusy = (): boolean => job !== null
+
 export function cancelClone(): void {
   if (!job) return
   job.canceled = true

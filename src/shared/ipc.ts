@@ -443,6 +443,9 @@ export interface CloneProgress {
 
 export type CloneResult = { ok: true; projectId: string } | { ok: false; canceled: boolean; message: string }
 
+/** repoUrl: presente quando o repositório já foi criado no GitHub mas o clone não terminou. */
+export type CreateRepoResult = { ok: true; projectId: string } | { ok: false; canceled: boolean; message: string; repoUrl?: string }
+
 export const IPC = {
   configGet: 'config:get',
   configSet: 'config:set',
@@ -451,6 +454,7 @@ export const IPC = {
   projectsClone: 'projects:clone',
   projectsCloneCancel: 'projects:clone-cancel',
   projectsCloneProgress: 'projects:clone-progress',
+  projectsCreateRepo: 'projects:create-repo',
   ptyCreate: 'pty:create',
   ptyWrite: 'pty:write',
   ptyResize: 'pty:resize',
@@ -684,6 +688,8 @@ export interface CockpitApi {
     clone(link: string): Promise<CloneResult>
     cancelClone(): void
     onCloneProgress(cb: (p: CloneProgress) => void): () => void
+    /** Cria um repositório na conta do GitHub e o clona; o progresso vem por onCloneProgress. */
+    createRepo(name: string, isPrivate: boolean): Promise<CreateRepoResult>
   }
   pty: {
     create(opts: PtyCreateOptions): Promise<PtyCreated>

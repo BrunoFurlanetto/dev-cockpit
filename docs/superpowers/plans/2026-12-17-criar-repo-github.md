@@ -31,10 +31,11 @@
 
 ### Task 2: Criação no main
 
-- [ ] `src/main/github.ts`: `createRepository(name, isPrivate): Promise<{ owner: string; repo: string; htmlUrl: string }>` via `POST /user/repos` com `auto_init: true`
-- [ ] IPC `projects:create-repo` em `src/main/index.ts`: checa pasta local, cria, chama `cloneRepo` (uma nova tentativa após ~2 s), emite progresso pelo canal do clone
-- [ ] Tipos em `src/shared/ipc.ts` e exposição em `src/preload/index.ts`
-- [ ] Testes do fluxo com API e clone simulados: sucesso, pasta existente, 422, clone falhando
+- [x] `src/main/github.ts`: `createRepository(name, isPrivate)` via `POST /user/repos` com `auto_init: true`; `parseCreatedRepo` em `githubCore.ts` remonta a URL a partir de `owner.login`/`name`
+- [x] `src/main/createRepo.ts`: `createAndClone(projectsDir, name, isPrivate, deps)` — checa nome, pasta e clone em andamento antes da API; uma nova tentativa de clone após ~2 s; `cancelCreate()` vale também para a espera
+- [x] IPC `projects:create-repo` em `src/main/index.ts`, progresso pelo canal do clone; cancelar e sair do app chamam `cancelCreate()`
+- [x] Tipos em `src/shared/ipc.ts` e exposição em `src/preload/index.ts`
+- [x] Testes do fluxo com API e clone simulados: sucesso, pasta existente, erro da API, clone falhando, cancelamento
 
 ### Task 3: Interface
 

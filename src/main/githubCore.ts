@@ -1,4 +1,5 @@
 // Partes puras da consulta de PRs (sem electron): remote, credencial, GraphQL e normalização.
+import { parseCloneLink, type CloneTarget } from '@shared/cloneLink'
 import type { PrComment, PrErrorKind, PrReview, PrReviewThread, PullRequestDetail, PullRequestList, PullRequestSummary } from '@shared/ipc'
 
 export class GithubError extends Error {
@@ -195,4 +196,22 @@ export function createRepoErrorMessage(status: number, body: unknown): string {
     if (detail) return `O GitHub recusou a criação: ${detail}`
   }
   return `O GitHub respondeu ${status} ao criar o repositório.`
+}
+
+export interface CreatedRepo extends CloneTarget {
+  htmlUrl: string
+}
+
+/**
+ * Resposta de `POST /user/repos` → alvo de clone. A URL é remontada a partir de
+ * owner.login e name validados; clone_url e html_url da resposta são ignorados.
+ */
+export function parseCreatedRepo(body: unknown): CreatedRepo | null {
+  const json: Json = body && typeof body === 'object' ? body : {}
+  const owner = str(json.owner?.login)
+  const name = str(json.name)
+  if (!owner || !name) return null
+  const target = parseCloneLink(`https://github.com/${owner}/${name}`)
+  if (!target || target.owner !== owner || target.repo !== name) return null
+  return { ...target, htmlUrl: `https://github.com/${owner}/${name}` }
 }

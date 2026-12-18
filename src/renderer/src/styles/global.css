@@ -1469,6 +1469,11 @@ input {
   border-radius: 2px;
 }
 
+/* Novo repositório no GitHub */
+.create-repo-link {
+  align-self: flex-start;
+}
+
 /* Botão "comandos Ctrl K" da barra superior */
 .palette-btn {
   display: flex;

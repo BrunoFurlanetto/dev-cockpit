@@ -39,6 +39,6 @@
 
 ### Task 3: Interface
 
-- [ ] `src/renderer/src/components/CreateRepoDialog.tsx`, botão `+ novo` na Home, ação na paleta
-- [ ] README
+- [x] `src/renderer/src/components/CreateRepoDialog.tsx`, botão `+ novo` na Home, ação na paleta
+- [x] README
 - [ ] Conferir no app rodando

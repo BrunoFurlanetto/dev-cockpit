@@ -18,6 +18,7 @@ interface Props {
   onSettings: () => void
   onRefresh: () => void
   onClone: () => void
+  onCreateRepo: () => void
 }
 
 const RECENT_DAYS = 14
@@ -152,7 +153,7 @@ function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunni
 }
 
 export function Home(props: Props): React.JSX.Element {
-  const { projectsDir, projects, openIds, pinned, lastOpened, week, docker, vault, active, onOpen, onTogglePin, onSettings, onRefresh, onClone } = props
+  const { projectsDir, projects, openIds, pinned, lastOpened, week, docker, vault, active, onOpen, onTogglePin, onSettings, onRefresh, onClone, onCreateRepo } = props
   const vaultCount = (p: ProjectInfo): number => vault?.projects[p.id] ?? 0
 
   /** Projeto "tem Docker": arquivo compose ou containers conhecidos. */
@@ -250,6 +251,9 @@ export function Home(props: Props): React.JSX.Element {
           </button>
           <button className="btn" onClick={onClone} title="Clonar um repositório do GitHub para a pasta de projetos">
             + clonar
+          </button>
+          <button className="btn" onClick={onCreateRepo} title="Criar um repositório na sua conta do GitHub e clonar">
+            + novo
           </button>
         </div>
 

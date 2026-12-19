@@ -136,3 +136,22 @@ export const SidePanelIcon = ({ size = 14 }: P): React.JSX.Element => (
     <path d="M15 4v16" />
   </svg>
 )
+
+export const PlayIcon = ({ size = 9 }: P): React.JSX.Element => (
+  <svg width={size} height={size} viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+    <path d="M3 1.5v9l7-4.5z" />
+  </svg>
+)
+
+export const PauseIcon = ({ size = 9 }: P): React.JSX.Element => (
+  <svg width={size} height={size} viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+    <path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" />
+  </svg>
+)
+
+export const SunIcon = ({ size = 12 }: P): React.JSX.Element => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />
+  </svg>
+)

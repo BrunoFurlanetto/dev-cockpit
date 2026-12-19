@@ -3089,3 +3089,407 @@ input {
   border-top: 0;
   align-items: center;
 }
+
+/* ---------- Produtividade (1.9.0) ---------- */
+
+/* Pomodoro na barra superior */
+.pomo {
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+.pomo-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font: 400 11px var(--font-mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pomo-btn:hover {
+  color: var(--text);
+}
+.pomo-btn.focus {
+  color: var(--text-strong);
+  border-color: var(--accent);
+}
+.pomo-btn.focus svg {
+  color: var(--accent);
+}
+.pomo-btn.break {
+  color: var(--ok);
+}
+.pomo-btn.paused {
+  color: var(--warn);
+  border-color: var(--border-strong);
+}
+.pomo-btn.paused svg {
+  color: inherit;
+}
+.pomo-step {
+  color: var(--muted-2);
+}
+.pomo-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  font-family: var(--font-ui);
+}
+.pomo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pomo-dots {
+  display: flex;
+  gap: 4px;
+}
+.pomo-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--muted-2);
+}
+.pomo-dots .on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.pomo-clock {
+  font: 600 34px var(--font-display);
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.pomo-task {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+.pomo-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Pomodoro nas tarefas */
+.todo-pomos {
+  flex: none;
+  font: 400 11px var(--font-mono);
+  color: var(--muted-2);
+}
+.todo-focus:hover {
+  color: var(--accent);
+}
+.todo-row.focusing {
+  background: var(--raised);
+}
+.todo-row.focusing .todo-text {
+  color: var(--text-strong);
+}
+
+/* Onde parei */
+.resume-banner .label {
+  flex: none;
+  letter-spacing: 0.1em;
+}
+.resume-text {
+  flex: 1;
+  min-width: 0;
+  max-height: 54px;
+  overflow-y: auto;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  color: var(--text);
+}
+.resume-warn {
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+/* Meu dia */
+.today-tabs {
+  margin-left: auto;
+}
+.today-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+.today-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+.today-card .section-head {
+  margin-bottom: 0;
+}
+.today-when {
+  min-width: 62px;
+  text-align: center;
+}
+.today-add {
+  display: flex;
+  gap: 8px;
+}
+.today-add select {
+  flex: 0 1 150px;
+}
+.today-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.today-project {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 2px 6px;
+  font: 600 12px var(--font-ui);
+  color: var(--text);
+}
+button.today-project:hover {
+  color: var(--accent);
+}
+.today-project span {
+  margin-left: 4px;
+  font: 400 11px var(--font-mono);
+  color: var(--muted-2);
+}
+.today-line {
+  padding: 2px 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.today-line .ok {
+  color: var(--ok);
+}
+.today-line code {
+  font: 400 11px var(--font-mono);
+  color: var(--muted);
+}
+.today-author {
+  color: var(--muted-2);
+}
+.today-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+}
+.today-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.today-value {
+  font: 600 22px var(--font-display);
+  color: var(--text-strong);
+}
+.today-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn:disabled {
+  opacity: 0.4;
+}
+
+/* Relatório de tempo */
+.report-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.report-label {
+  min-width: 150px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.report-msg {
+  flex: 1;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.report-total {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.chart {
+  margin: 0;
+  padding: 14px 0 0 52px;
+}
+.chart-plot {
+  position: relative;
+  height: 200px;
+}
+.chart-tick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--border);
+}
+.chart-tick span {
+  position: absolute;
+  right: 100%;
+  margin-right: 8px;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font: 400 10px var(--font-mono);
+  color: var(--muted-2);
+}
+.chart-cols,
+.chart-x {
+  display: flex;
+}
+.chart-cols {
+  position: absolute;
+  inset: 0;
+}
+.chart-col {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.chart-bar {
+  position: relative;
+  width: calc(100% - 2px);
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+.chart-col:hover .chart-bar,
+.chart-col:focus-visible .chart-bar {
+  filter: brightness(1.2);
+}
+.chart-cap {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translate(-50%, -3px);
+  font: 500 11px var(--font-mono);
+  color: var(--text);
+}
+.chart-tip {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.chart-tip.right {
+  left: 100%;
+  transform: none;
+}
+.chart-tip.left {
+  left: auto;
+  right: 100%;
+  transform: none;
+}
+.chart-col:hover .chart-tip,
+.chart-col:focus-visible .chart-tip {
+  display: flex;
+}
+.chart-tip strong {
+  font: 600 14px var(--font-display);
+  color: var(--text-strong);
+}
+.chart-tip-row b {
+  font: 500 11px var(--font-mono);
+  color: var(--text);
+}
+.chart-x span {
+  flex: 1;
+  min-width: 0;
+  padding-top: 6px;
+  text-align: center;
+  font: 400 10px var(--font-mono);
+  color: var(--muted-2);
+}
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.report-table th {
+  padding: 4px 8px;
+  text-align: right;
+  font: 500 11px var(--font-ui);
+  color: var(--muted);
+}
+.report-table td {
+  padding: 6px 8px;
+  text-align: right;
+  border-top: 1px solid var(--border);
+  color: var(--text-soft);
+}
+.report-table th:first-child,
+.report-table td:first-child {
+  text-align: left;
+  color: var(--text);
+}
+.report-share {
+  width: 40%;
+}
+.report-share div {
+  height: 6px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+/* Configurações › Produtividade */
+.num-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+.num-row .input {
+  flex: 0 0 70px;
+}
+.num-row > span:first-child {
+  width: 190px;
+}

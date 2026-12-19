@@ -1,0 +1,50 @@
+.capture {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 18px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+}
+.capture-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.capture-line .todo-plus {
+  font-size: 18px;
+}
+.capture-text {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: var(--text-strong);
+  font: 400 17px var(--font-ui);
+}
+.capture-text::placeholder {
+  color: var(--faint);
+}
+.capture-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 400 11px var(--font-mono);
+  color: var(--muted-2);
+}
+.capture-foot .input {
+  flex: 0 1 240px;
+  padding: 5px 8px;
+}
+.capture-msg {
+  margin-left: auto;
+}
+.capture-msg.ok {
+  color: var(--ok);
+}
+.capture-msg.fail {
+  color: var(--error);
+}

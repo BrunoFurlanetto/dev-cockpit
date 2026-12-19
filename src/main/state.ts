@@ -1,13 +1,17 @@
+import { randomUUID } from 'node:crypto'
 import Store from 'electron-store'
 import {
   DEFAULT_LAYOUT,
   type InitialState,
   type PanelLayout,
+  type ResumeNote,
   type SavedSession,
   type PromptHistoryEntry,
   type TodoItem
 } from '@shared/ipc'
 import { isAgentName } from '@shared/agents'
+import { IDLE_POMODORO, sanitizePomodoroState, type PomodoroEntry, type PomodoroState } from '@shared/pomodoro'
+import { archiveRemoved, type DoneLogItem } from './todoLog'
 import { BASELINE_NEWEST, mergeSeen, type NewestModels } from '@shared/models'
 
 export interface WindowState {
@@ -40,6 +44,13 @@ interface StateSchema {
   modelNoticeSnoozedUntil: number
   /** Servidores SSH por projeto (sem senha: ela fica cifrada em arquivo próprio). */
   sshServers: Record<string, StoredSshServer[]>
+  pomodoro: PomodoroState
+  /** Focos concluídos, do mais antigo para o mais novo. */
+  pomodoroLog: PomodoroEntry[]
+  /** Tarefas concluídas que saíram da lista (continuam no resumo do dia). */
+  doneLog: DoneLogItem[]
+  /** "Onde parei" por projeto. */
+  resumeNotes: Record<string, ResumeNote>
 }
 
 export interface StoredSshServer {
@@ -69,7 +80,7 @@ let instance: Store<StateSchema> | null = null
 function store(): Store<StateSchema> {
   instance ??= new Store<StateSchema>({
     name: 'state',
-    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null, todos: {}, seenModels: null, modelNoticeSnoozedUntil: 0, sshServers: {} }
+    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null, todos: {}, seenModels: null, modelNoticeSnoozedUntil: 0, sshServers: {}, pomodoro: IDLE_POMODORO, pomodoroLog: [], doneLog: [], resumeNotes: {} }
   })
   return instance
 }
@@ -318,8 +329,73 @@ export function saveTodos(projectId: unknown, input: unknown): TodoItem[] {
       doneAt: done ? (Number.isFinite(t.doneAt) ? Number(t.doneAt) : Date.now()) : null
     })
   }
+  const log = store().get('doneLog')
+  const nextLog = archiveRemoved(projectId, getTodos(projectId), list, log)
+  if (nextLog !== log) store().set('doneLog', nextLog)
   store().set('todos', { ...store().get('todos'), [projectId]: list })
   return list
+}
+
+export function allTodos(): Record<string, TodoItem[]> {
+  return store().get('todos')
+}
+
+export function getDoneLog(): DoneLogItem[] {
+  return store().get('doneLog')
+}
+
+/** Acrescenta uma tarefa (captura rápida, Meu dia); null se o texto for vazio ou a lista estiver cheia. */
+export function addTodo(projectId: unknown, text: unknown): TodoItem | null {
+  if (!isId(projectId) || typeof text !== 'string') return null
+  const id = randomUUID()
+  const list = saveTodos(projectId, [...getTodos(projectId), { id, text, done: false, createdAt: Date.now(), doneAt: null }])
+  return list.find((t) => t.id === id) ?? null
+}
+
+export function setTodoDone(projectId: unknown, todoId: unknown, done: boolean): boolean {
+  const list = getTodos(projectId)
+  if (!list.some((t) => t.id === todoId)) return false
+  saveTodos(projectId, list.map((t) => (t.id === todoId ? { ...t, done, doneAt: done ? Date.now() : null } : t)))
+  return true
+}
+
+// ---------- Pomodoro ----------
+
+const MAX_POMODOROS = 10_000
+
+export function getPomodoro(): PomodoroState {
+  return sanitizePomodoroState(store().get('pomodoro'))
+}
+
+export function savePomodoro(s: PomodoroState): void {
+  store().set('pomodoro', s)
+}
+
+export function getPomodoroLog(): PomodoroEntry[] {
+  return store().get('pomodoroLog')
+}
+
+export function logPomodoro(e: PomodoroEntry): void {
+  store().set('pomodoroLog', [...getPomodoroLog(), e].slice(-MAX_POMODOROS))
+}
+
+// ---------- Onde parei ----------
+
+const MAX_RESUME_NOTE = 2000
+
+export function getResumeNotes(): Record<string, ResumeNote> {
+  return store().get('resumeNotes')
+}
+
+/** Texto vazio apaga a nota. */
+export function setResumeNote(projectId: unknown, text: unknown): Record<string, ResumeNote> {
+  if (!isId(projectId)) return getResumeNotes()
+  const clean = typeof text === 'string' ? text.trim().slice(0, MAX_RESUME_NOTE) : ''
+  const { [projectId]: current, ...rest } = getResumeNotes()
+  // Fechar o projeto sem mexer na nota não a torna mais recente.
+  const next = !clean ? rest : { ...rest, [projectId]: current?.text === clean ? current : { text: clean, ts: Date.now() } }
+  store().set('resumeNotes', next)
+  return next
 }
 
 export function todoCounts(): Record<string, number> {

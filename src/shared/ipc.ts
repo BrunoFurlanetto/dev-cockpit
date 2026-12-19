@@ -2,6 +2,9 @@
 import type { ShortcutMap } from './shortcuts'
 import type { ModelPatch, NewestModels } from './models'
 import type { VaultMode } from './vaultMode'
+import type { PomodoroConfig, PomodoroState } from './pomodoro'
+import type { Report } from './report'
+import type { DailySummary } from './dailySummary'
 
 export interface AppConfig {
   projectsDir: string
@@ -25,6 +28,11 @@ export interface AppConfig {
   autoOpenObsidian: boolean
   /** Links clicados no cockpit (terminal, vault, PRs) abrem no navegador do cockpit em vez do navegador do sistema. */
   openLinksInCockpit: boolean
+  pomodoro: PomodoroConfig
+  /** Registrar o atalho global da captura rápida. */
+  quickCapture: boolean
+  /** Pasta do resumo do dia, relativa ao vault. */
+  dailyDir: string
 }
 
 export interface ProjectInfo {
@@ -436,6 +444,25 @@ export interface TodoItem {
   doneAt: number | null
 }
 
+/** Nota "onde parei" de um projeto. */
+export interface ResumeNote {
+  text: string
+  ts: number
+}
+
+/** A lista de um projeto mudou; 'set' = gravada inteira pelo painel To-do, 'op' = mudança de fora dele. */
+export interface TodosChange {
+  projectId: string
+  source: 'set' | 'op'
+}
+
+export interface CaptureInfo {
+  projects: { id: string; name: string }[]
+  suggested: string | null
+}
+
+export type SaveResult = { ok: true; path: string } | { ok: false; canceled: boolean; message: string }
+
 export interface CloneProgress {
   phase: string
   percent: number
@@ -538,6 +565,28 @@ export const IPC = {
   todosGet: 'todos:get',
   todosSet: 'todos:set',
   todosCounts: 'todos:counts',
+  todosAll: 'todos:all',
+  todosAdd: 'todos:add',
+  todosToggle: 'todos:toggle',
+  todosChanged: 'todos:changed',
+  pomodoroGet: 'pomodoro:get',
+  pomodoroStart: 'pomodoro:start',
+  pomodoroPause: 'pomodoro:pause',
+  pomodoroResume: 'pomodoro:resume',
+  pomodoroStop: 'pomodoro:stop',
+  pomodoroCounts: 'pomodoro:counts',
+  pomodoroChanged: 'pomodoro:changed',
+  captureInfo: 'capture:info',
+  captureOpen: 'capture:open',
+  captureShown: 'capture:shown',
+  captureClose: 'capture:close',
+  captureStatus: 'capture:status',
+  resumeNotesGet: 'resume-notes:get',
+  resumeNotesSet: 'resume-notes:set',
+  reportGet: 'report:get',
+  reportExport: 'report:export',
+  dailyGet: 'daily:get',
+  dailySave: 'daily:save',
   graphStatus: 'graph:status',
   graphChanged: 'graph:changed',
   graphEnsure: 'graph:ensure',
@@ -770,7 +819,11 @@ export interface CockpitApi {
     onState(cb: (s: ClaudeSessionState) => void): () => void
   }
   notify: {
-    show(title: string, body: string, tag: string): void
+    /**
+     * `kind: 'done'` pode ser guardada até o fim do foco; 'approval' aparece sempre na hora.
+     * `project` é o nome usado quando várias saem juntas.
+     */
+    show(n: { title: string; body: string; tag: string; project: string; kind: 'done' | 'approval' }): void
     onClick(cb: (tag: string) => void): () => void
   }
   prompts: {
@@ -793,6 +846,43 @@ export interface CockpitApi {
     set(projectId: string, items: TodoItem[]): Promise<TodoItem[]>
     /** Tarefas pendentes por projeto. */
     counts(): Promise<Record<string, number>>
+    all(): Promise<Record<string, TodoItem[]>>
+    add(projectId: string, text: string): Promise<TodoItem | null>
+    toggle(projectId: string, todoId: string, done: boolean): Promise<boolean>
+    onChanged(cb: (c: TodosChange) => void): () => void
+  }
+  pomodoro: {
+    get(): Promise<PomodoroState>
+    /** Começa um foco (descarta o que estiver em andamento). */
+    start(projectId: string | null, todoId: string | null): void
+    pause(): void
+    resume(): void
+    /** Encerra o foco sem contar, ou pula a pausa. */
+    stop(): void
+    /** Pomodoros concluídos por tarefa. */
+    counts(): Promise<Record<string, number>>
+    onChanged(cb: (s: PomodoroState) => void): () => void
+  }
+  capture: {
+    info(): Promise<CaptureInfo>
+    open(): void
+    close(): void
+    onShown(cb: () => void): () => void
+    /** O atalho global está registrado? false = em uso por outro programa. */
+    status(): Promise<{ enabled: boolean; registered: boolean }>
+  }
+  resumeNotes: {
+    get(): Promise<Record<string, ResumeNote>>
+    set(projectId: string, text: string): Promise<Record<string, ResumeNote>>
+  }
+  report: {
+    get(from: string, to: string): Promise<Report>
+    exportCsv(from: string, to: string): Promise<SaveResult>
+  }
+  daily: {
+    get(day: string): Promise<DailySummary>
+    /** Grava o resumo no vault, trocando só o bloco do cockpit. */
+    save(day: string): Promise<SaveResult>
   }
   graph: {
     status(projectId: string): Promise<GraphStatus>

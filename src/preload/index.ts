@@ -11,8 +11,10 @@ import {
   type DocsChange,
   type ClaudeSessionState,
   type GraphStatus,
-  type TestResult
+  type TestResult,
+  type TodosChange
 } from '@shared/ipc'
+import type { PomodoroState } from '@shared/pomodoro'
 
 function subscribe<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, ...args: unknown[]): void => cb(...(args as T))
@@ -111,7 +113,7 @@ const api: CockpitApi = {
     onState: (cb) => subscribe<[ClaudeSessionState]>(IPC.claudeState, cb)
   },
   notify: {
-    show: (title, body, tag) => ipcRenderer.send(IPC.notifyShow, title, body, tag),
+    show: (n) => ipcRenderer.send(IPC.notifyShow, n),
     onClick: (cb) => subscribe<[string]>(IPC.notifyClick, cb)
   },
   prompts: {
@@ -132,7 +134,39 @@ const api: CockpitApi = {
   todos: {
     get: (id) => ipcRenderer.invoke(IPC.todosGet, id),
     set: (id, items) => ipcRenderer.invoke(IPC.todosSet, id, items),
-    counts: () => ipcRenderer.invoke(IPC.todosCounts)
+    counts: () => ipcRenderer.invoke(IPC.todosCounts),
+    all: () => ipcRenderer.invoke(IPC.todosAll),
+    add: (id, text) => ipcRenderer.invoke(IPC.todosAdd, id, text),
+    toggle: (id, todoId, done) => ipcRenderer.invoke(IPC.todosToggle, id, todoId, done),
+    onChanged: (cb) => subscribe<[TodosChange]>(IPC.todosChanged, cb)
+  },
+  pomodoro: {
+    get: () => ipcRenderer.invoke(IPC.pomodoroGet),
+    start: (projectId, todoId) => ipcRenderer.send(IPC.pomodoroStart, projectId, todoId),
+    pause: () => ipcRenderer.send(IPC.pomodoroPause),
+    resume: () => ipcRenderer.send(IPC.pomodoroResume),
+    stop: () => ipcRenderer.send(IPC.pomodoroStop),
+    counts: () => ipcRenderer.invoke(IPC.pomodoroCounts),
+    onChanged: (cb) => subscribe<[PomodoroState]>(IPC.pomodoroChanged, cb)
+  },
+  capture: {
+    info: () => ipcRenderer.invoke(IPC.captureInfo),
+    open: () => ipcRenderer.send(IPC.captureOpen),
+    close: () => ipcRenderer.send(IPC.captureClose),
+    onShown: (cb) => subscribe<[]>(IPC.captureShown, cb),
+    status: () => ipcRenderer.invoke(IPC.captureStatus)
+  },
+  resumeNotes: {
+    get: () => ipcRenderer.invoke(IPC.resumeNotesGet),
+    set: (id, text) => ipcRenderer.invoke(IPC.resumeNotesSet, id, text)
+  },
+  report: {
+    get: (from, to) => ipcRenderer.invoke(IPC.reportGet, from, to),
+    exportCsv: (from, to) => ipcRenderer.invoke(IPC.reportExport, from, to)
+  },
+  daily: {
+    get: (day) => ipcRenderer.invoke(IPC.dailyGet, day),
+    save: (day) => ipcRenderer.invoke(IPC.dailySave, day)
   },
   graph: {
     status: (id) => ipcRenderer.invoke(IPC.graphStatus, id),

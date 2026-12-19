@@ -760,7 +760,11 @@ export function ProjectView(props: Props): React.JSX.Element {
 
   const [todoPending, setTodoPending] = useState<number | null>(null)
   useEffect(() => {
-    void window.cockpit.todos.get(project.id).then((l) => setTodoPending(l.filter((t) => !t.done).length))
+    const load = (): void => void window.cockpit.todos.get(project.id).then((l) => setTodoPending(l.filter((t) => !t.done).length))
+    load()
+    return window.cockpit.todos.onChanged((c) => {
+      if (c.projectId === project.id) load()
+    })
   }, [project.id])
   const usesDocker = project.composeFile !== null || (docker?.projects[project.id]?.total ?? 0) > 0
   // Escolha salva no layout; sem escolha, Docker para quem usa Docker e To-do para o resto.

@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AgentToolsItem, AppConfig, ExtensionStatus } from '@shared/ipc'
-import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatCombo, isValidCombo, type ShortcutAction, type ShortcutMap } from '@shared/shortcuts'
+import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatCombo, GLOBAL_ACTIONS, isValidFor, type ShortcutAction, type ShortcutMap } from '@shared/shortcuts'
+import { sanitizePomodoroConfig, DEFAULT_POMODORO, type PomodoroConfig } from '@shared/pomodoro'
+import { DEFAULT_DAILY_DIR } from '@shared/dailySummary'
 import { eventToCombo, isModifierOnly, shortcutCapture } from '../shortcuts'
 import { DEFAULT_FINALIZE_MESSAGE } from '@shared/finalize'
 import { fontStack } from './TerminalPane'
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
 
-export type Section = 'geral' | 'terminal' | 'atalhos' | 'navegador' | 'notificacoes' | 'grafo' | 'github'
+export type Section = 'geral' | 'terminal' | 'atalhos' | 'navegador' | 'notificacoes' | 'grafo' | 'github' | 'produtividade'
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'geral', label: 'Geral' },
   { id: 'terminal', label: 'Terminal' },
   { id: 'atalhos', label: 'Atalhos' },
+  { id: 'produtividade', label: 'Produtividade' },
   { id: 'navegador', label: 'Navegador' },
   { id: 'grafo', label: 'Grafo' },
   { id: 'github', label: 'GitHub' },
@@ -130,8 +133,8 @@ function ShortcutField({
         if (!isModifierOnly(e)) setHint('tecla não suportada')
         return
       }
-      if (!isValidCombo(combo)) {
-        setHint('use Ctrl ou Alt com uma tecla (ou F1–F12)')
+      if (!isValidFor(action, combo)) {
+        setHint(GLOBAL_ACTIONS.has(action) ? 'global: use dois modificadores' : 'use Ctrl ou Alt com uma tecla (ou F1–F12)')
         return
       }
       onChange(combo)
@@ -143,7 +146,7 @@ function ShortcutField({
       shortcutCapture.active = false
       setHint('')
     }
-  }, [capturing, onChange])
+  }, [capturing, onChange, action])
 
   return (
     <div className="shortcut-row">
@@ -166,6 +169,22 @@ function ShortcutField({
     </div>
   )
 }
+
+type PomodoroNumber = 'focusMin' | 'shortMin' | 'longMin' | 'cycles'
+
+const POMODORO_FIELDS: { key: PomodoroNumber; label: string; unit: string }[] = [
+  { key: 'focusMin', label: 'Foco', unit: 'min' },
+  { key: 'shortMin', label: 'Pausa curta', unit: 'min' },
+  { key: 'longMin', label: 'Pausa longa', unit: 'min' },
+  { key: 'cycles', label: 'Pausa longa a cada', unit: 'focos' }
+]
+
+const numbersOf = (c: PomodoroConfig): Record<PomodoroNumber, string> => ({
+  focusMin: String(c.focusMin),
+  shortMin: String(c.shortMin),
+  longMin: String(c.longMin),
+  cycles: String(c.cycles)
+})
 
 /** Token manual do GitHub: salvo/apagado na hora, fora do "Salvar" das configurações. */
 function GithubToken(): React.JSX.Element {
@@ -229,6 +248,11 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
   const [fontSize, setFontSize] = useState(initial?.terminalFontSize ?? 13)
   const [shortcuts, setShortcuts] = useState<ShortcutMap>(initial?.shortcuts ?? DEFAULT_SHORTCUTS)
   const [finalizeMessage, setFinalizeMessage] = useState(initial?.finalizeMessage ?? DEFAULT_FINALIZE_MESSAGE)
+  const [pomodoro, setPomodoro] = useState<Record<PomodoroNumber, string>>(() => numbersOf(initial?.pomodoro ?? DEFAULT_POMODORO))
+  const [holdNotifications, setHoldNotifications] = useState(initial?.pomodoro.holdNotifications ?? true)
+  const [quickCapture, setQuickCapture] = useState(initial?.quickCapture ?? true)
+  const [dailyDir, setDailyDir] = useState(initial?.dailyDir ?? DEFAULT_DAILY_DIR)
+  const [capture, setCapture] = useState<{ enabled: boolean; registered: boolean } | null>(null)
   const [extStatus, setExtStatus] = useState<ExtensionStatus[]>([])
   const [cdpNow, setCdpNow] = useState<{ enabled: boolean; port: number } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -239,6 +263,7 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
     if (firstRun) return
     void window.cockpit.browser.extensions().then(setExtStatus)
     void window.cockpit.browser.cdpInfo().then(setCdpNow)
+    void window.cockpit.capture.status().then(setCapture)
   }, [firstRun])
 
   const port = Number(cdpPort) || 9333
@@ -287,7 +312,10 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
         finalizeMessage,
         autoOpenObsidian,
         openLinksInCockpit,
-        shortcuts
+        shortcuts,
+        pomodoro: sanitizePomodoroConfig({ ...pomodoro, holdNotifications }),
+        quickCapture,
+        dailyDir
       })
       onSaved(cfg)
     } catch {
@@ -561,7 +589,53 @@ export function Setup({ initial, onSaved, onCancel, activeProjectId = null, init
     </>
   )
 
-  const content: Record<Section, React.JSX.Element> = { geral, terminal, atalhos, navegador, notificacoes, grafo, github }
+  const produtividade = (
+    <>
+      <div className="field">
+        <span className="label">Pomodoro</span>
+        {POMODORO_FIELDS.map((f) => (
+          <label key={f.key} className="num-row">
+            <span>{f.label}</span>
+            <input
+              className="input"
+              inputMode="numeric"
+              value={pomodoro[f.key]}
+              onChange={(e) => setPomodoro((p) => ({ ...p, [f.key]: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
+            />
+            <span>{f.unit}</span>
+          </label>
+        ))}
+        <span className="field-hint">A pausa começa sozinha; o próximo foco espera você. Vale a partir da próxima fase.</span>
+      </div>
+
+      <label className="check-row">
+        <input type="checkbox" checked={holdNotifications} onChange={(e) => setHoldNotifications(e.target.checked)} />
+        <span>
+          Segurar "Claude terminou" durante o foco
+          <span className="field-hint"> · sai tudo junto na pausa; pedidos de aprovação aparecem na hora</span>
+        </span>
+      </label>
+
+      <label className="check-row">
+        <input type="checkbox" checked={quickCapture} onChange={(e) => setQuickCapture(e.target.checked)} />
+        <span>
+          Captura rápida com {formatCombo(shortcuts.capture)} em qualquer programa
+          <span className="field-hint"> · a combinação muda em Atalhos</span>
+        </span>
+      </label>
+      {capture?.enabled && !capture.registered && (
+        <span className="field-hint warn-hint">O atalho da captura rápida não pôde ser registrado: outro programa já o usa. Escolha outro em Atalhos.</span>
+      )}
+
+      <div className="field">
+        <span className="label">Pasta do resumo do dia</span>
+        <input className="input" value={dailyDir} onChange={(e) => setDailyDir(e.target.value)} placeholder={DEFAULT_DAILY_DIR} aria-label="Pasta do resumo do dia" spellCheck={false} />
+        <span className="field-hint">Dentro do vault. Um arquivo por dia; o cockpit só altera o próprio bloco.</span>
+      </div>
+    </>
+  )
+
+  const content: Record<Section, React.JSX.Element> = { geral, terminal, atalhos, navegador, notificacoes, grafo, github, produtividade }
 
   return (
     <div className="setup">

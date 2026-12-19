@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
 import { shell } from 'electron'
 import type { GitCommitResult, GitDiff, GitFile, GitFileStatus, GitStatus } from '@shared/ipc'
+import type { DailyCommit } from '@shared/dailySummary'
 
 /**
  * Operações de git do projeto via CLI (sem shell). Caminhos recebidos do
@@ -268,4 +269,29 @@ export async function diffForSuggestion(cwd: string, paths: string[], maxBytes =
     if (out.length > maxBytes) return out.slice(0, maxBytes) + '\n# (diff truncado)\n'
   }
   return out
+}
+
+/** Commits feitos nas branches locais no período; null = o git falhou. */
+export async function gitCommitsBetween(cwd: string, since: Date, until: Date): Promise<DailyCommit[] | null> {
+  if (!(await hasHead(cwd))) return []
+  const me = (await run(cwd, ['config', 'user.email'])).stdout.trim().toLowerCase()
+  const r = await run(cwd, [
+    'log',
+    'HEAD',
+    '--branches',
+    '--no-merges',
+    '--max-count=200',
+    `--since=${since.toISOString()}`,
+    `--until=${until.toISOString()}`,
+    '--format=%h%x1f%s%x1f%an%x1f%ae'
+  ])
+  if (r.code !== 0) return null
+  return r.stdout
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [hash, subject, name, email] = line.split('\x1f')
+      return { hash, subject, author: me && email?.trim().toLowerCase() === me ? null : name || null }
+    })
+    .reverse()
 }

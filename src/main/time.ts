@@ -1,4 +1,6 @@
 import type { TimeMap, TimeSummary } from '@shared/ipc'
+import { addDays, dayKey, daysBetween, weekStart } from '@shared/dates'
+import type { TimeByDay } from '@shared/report'
 import { getTimeBuckets, saveTimeBuckets } from './state'
 
 /**
@@ -29,21 +31,6 @@ function data(): Record<string, Record<string, number>> {
   return buckets
 }
 
-export function dayKey(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-/** Segunda-feira da semana atual (00:00 local). */
-function weekStart(now: Date): Date {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const dow = (d.getDay() + 6) % 7 // 0 = segunda
-  d.setDate(d.getDate() - dow)
-  return d
-}
-
 function counting(now: number): boolean {
   return activeProject !== null && focused && now - lastInput < IDLE_MS
 }
@@ -53,13 +40,20 @@ export function summary(): TimeSummary {
   const all = data()
   const today: TimeMap = { ...(all[dayKey(now)] ?? {}) }
   const week: TimeMap = {}
-  const d = weekStart(now)
+  const monday = weekStart(now)
   for (let i = 0; i < 7; i++) {
-    const bucket = all[dayKey(d)]
+    const bucket = all[dayKey(addDays(monday, i))]
     if (bucket) for (const [p, sec] of Object.entries(bucket)) week[p] = (week[p] ?? 0) + sec
-    d.setDate(d.getDate() + 1)
   }
   return { today, week }
+}
+
+/** Segundos por dia e projeto no período (inclui o que ainda não foi gravado). */
+export function timeRange(from: string, to: string): TimeByDay {
+  const all = data()
+  const out: TimeByDay = {}
+  for (const k of daysBetween(from, to)) if (all[k]) out[k] = { ...all[k] }
+  return out
 }
 
 export function flush(): void {
@@ -109,6 +103,11 @@ export function setActiveProject(id: string | null): void {
   activeProject = typeof id === 'string' && id ? id : null
   lastInput = Date.now()
   notify?.(summary())
+}
+
+/** Projeto da aba ativa, para sugerir na captura rápida. */
+export function getActiveProject(): string | null {
+  return activeProject
 }
 
 export function setFocused(f: boolean): void {

@@ -42,6 +42,11 @@
 - **Git review** — changed files with include/exclude, unified or side-by-side diff, discard (new files go to the Recycle Bin), commit or commit and push, a commit message suggested by `claude -p`, the last test result and "ask for changes" sent to the Claude session.
 - **Browser window** — a separate window (move it to your second monitor) where links clicked in the cockpit (terminal, vault, PRs) open by default — including links in Claude Code tabs, with a plain click or Ctrl+click, while text selection stays with Claude Code (switch back to the system browser in Settings), with tabs, DevTools docked at the bottom, an isolated profile, "open in Chrome", unpacked Chrome extensions and optional Chrome DevTools Protocol access so Claude Code can drive it through the Playwright MCP.
 - **To-do per project** — next to Docker in the bottom panel: add, complete, edit, reorder by dragging.
+- **Pomodoro** — a timer in the title bar, optionally tied to a to-do item, with finished pomodoros counted per task. It keeps running with the window minimized and survives a restart. While you focus, "Claude finished" notifications wait for the break; approval requests always come through.
+- **Quick capture** — a global shortcut opens a one-line window over any program to drop a task into a project.
+- **Where I left off** — an optional note when you close a project, shown at the top when you open it again.
+- **My day** — pending tasks from every project in one list, plus a summary of any day (time, pomodoros, finished tasks, commits) to copy as Markdown or save to your vault.
+- **Time report** — hours per day and per project, by week or month, with CSV export.
 - **Command palette** (`Ctrl K`) — fuzzy search over project commands, projects (`@`), vault notes (`#`) and app actions.
 - **Session restore** — open tabs, terminals, panel layout per project, window positions (multi-monitor aware) and the browser tabs come back when you reopen the app.
 - **Time tracking** — counts time while a project tab is active and the window is focused, pausing after 5 minutes without input.
@@ -98,6 +103,8 @@ All of them can be changed in **Settings → Atalhos**.
 | New Claude session | `Ctrl Shift N` |
 | Next / previous tab | `Ctrl Tab` / `Ctrl Shift Tab` |
 | Settings | `Ctrl ,` |
+| Start / pause focus | `Ctrl Shift P` |
+| Quick capture (works in any program) | `Ctrl Alt N` |
 
 Inside the browser window: `Ctrl T` new tab, `Ctrl W` close tab, `Ctrl L` address bar, `Ctrl R`/`F5` reload, `F12` DevTools, `Alt ←/→` back/forward.
 
@@ -132,7 +139,7 @@ The browser window footer shows when a client is connected.
 - Claude Code hooks are loaded with `claude --settings <file>`: your `~/.claude/settings.json` and the projects' `.claude/` folders are never modified.
 - Destructive actions (discard a file, close a project with running sessions, remove a custom command) ask for confirmation.
 
-Settings, session, layouts, time, to-dos, prompt history and SSH servers are stored in `%APPDATA%\dev-cockpit`.
+Settings, session, layouts, time, to-dos, pomodoros, notes, prompt history and SSH servers are stored in `%APPDATA%\dev-cockpit`.
 
 ## Tech stack
 

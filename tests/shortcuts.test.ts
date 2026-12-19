@@ -1,4 +1,4 @@
-import { isValidCombo, sanitizeShortcuts, formatCombo, DEFAULT_SHORTCUTS } from '@shared/shortcuts'
+import { isValidCombo, isValidGlobalCombo, sanitizeShortcuts, formatCombo, DEFAULT_SHORTCUTS } from '@shared/shortcuts'
 import { eventToCombo, isModifierOnly } from '../src/renderer/src/shortcuts'
 
 const ev = (code: string, mods: Partial<KeyboardEvent> = {}): KeyboardEvent =>
@@ -26,4 +26,10 @@ test('formatCombo mostra setas', () => {
 test('isModifierOnly', () => {
   expect(isModifierOnly({ key: 'Alt' } as KeyboardEvent)).toBe(true)
   expect(isModifierOnly({ key: 'ArrowLeft' } as KeyboardEvent)).toBe(false)
+})
+
+test('atalho global exige dois modificadores ou modificador + F1–F12', () => {
+  for (const ok of ['Ctrl+Alt+N', 'Ctrl+Shift+Space', 'Alt+F2']) expect(isValidGlobalCombo(ok)).toBe(true)
+  for (const bad of ['Ctrl+C', 'F5', 'Alt+Tab', 'N']) expect(isValidGlobalCombo(bad)).toBe(false)
+  expect(sanitizeShortcuts({ capture: 'Ctrl+C' }).capture).toBe(DEFAULT_SHORTCUTS.capture)
 })

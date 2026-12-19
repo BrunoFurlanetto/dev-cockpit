@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { DockerEngineStatus, ProjectInfo } from '@shared/ipc'
 import { formatDuration } from '../format'
-import { ClockIcon, CloseIcon, GearIcon, GridIcon, MaximizeIcon, MinimizeIcon, PromptIcon, WinCloseIcon } from './Icons'
+import { ClockIcon, CloseIcon, GearIcon, GridIcon, MaximizeIcon, MinimizeIcon, PromptIcon, SunIcon, WinCloseIcon } from './Icons'
+
+/** Id da aba fixa "Meu dia" (o @ a separa dos nomes de projeto). */
+export const TODAY = '@today'
 
 interface Props {
   openProjects: ProjectInfo[]
@@ -13,6 +16,7 @@ interface Props {
   /** Cronômetro do projeto ativo (tempo de hoje). */
   timer: { name: string; seconds: number } | null
   engine: DockerEngineStatus | null
+  pomodoro: React.ReactNode
   onPalette?: () => void
   /** Atalho atual da paleta, já formatado (ex.: "Ctrl K"). */
   paletteCombo: string
@@ -30,7 +34,7 @@ function useClock(): string {
   return now
 }
 
-export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine, onPalette, waiting, paletteCombo }: Props): React.JSX.Element {
+export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine, pomodoro, onPalette, waiting, paletteCombo }: Props): React.JSX.Element {
   const clock = useClock()
   const [maximized, setMaximized] = useState(false)
 
@@ -52,6 +56,10 @@ export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, 
           <button className={`tab ${active === 'home' ? 'active' : ''}`} onClick={() => onSelect('home')}>
             <GridIcon />
             Projetos
+          </button>
+          <button className={`tab ${active === TODAY ? 'active' : ''}`} onClick={() => onSelect(TODAY)}>
+            <SunIcon />
+            Meu dia
           </button>
           {openProjects.map((p) => (
             <button
@@ -93,6 +101,7 @@ export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, 
             comandos <span>{paletteCombo}</span>
           </button>
         )}
+        {pomodoro}
         {timer && (
           <span className="timer" title="Tempo neste projeto hoje (pausa após 5 min sem input ou com a janela fora de foco)">
             <ClockIcon />

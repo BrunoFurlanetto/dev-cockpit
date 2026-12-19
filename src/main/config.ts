@@ -2,6 +2,8 @@ import Store from 'electron-store'
 import type { AppConfig } from '@shared/ipc'
 import { DEFAULT_SHORTCUTS, sanitizeShortcuts } from '@shared/shortcuts'
 import { DEFAULT_FINALIZE_MESSAGE } from '@shared/finalize'
+import { DEFAULT_POMODORO, sanitizePomodoroConfig } from '@shared/pomodoro'
+import { DEFAULT_DAILY_DIR, sanitizeDailyDir } from '@shared/dailySummary'
 
 const DEFAULTS: AppConfig = {
   projectsDir: '',
@@ -17,7 +19,10 @@ const DEFAULTS: AppConfig = {
   shortcuts: DEFAULT_SHORTCUTS,
   finalizeMessage: DEFAULT_FINALIZE_MESSAGE,
   autoOpenObsidian: true,
-  openLinksInCockpit: true
+  openLinksInCockpit: true,
+  pomodoro: DEFAULT_POMODORO,
+  quickCapture: true,
+  dailyDir: DEFAULT_DAILY_DIR
 }
 
 const ACCENTS = ['#5EE1F0', '#8B9CFF', '#4ADE80', '#F5B547']
@@ -31,7 +36,7 @@ function store(): Store<{ config: AppConfig }> {
 
 export function getConfig(): AppConfig {
   const c = { ...DEFAULTS, ...store().get('config') }
-  return { ...c, shortcuts: sanitizeShortcuts(c.shortcuts) }
+  return { ...c, shortcuts: sanitizeShortcuts(c.shortcuts), pomodoro: sanitizePomodoroConfig(c.pomodoro) }
 }
 
 /** Configurado = pasta de projetos definida (primeira execução concluída). */
@@ -57,7 +62,10 @@ export function setConfig(input: AppConfig): AppConfig {
     shortcuts: sanitizeShortcuts(input.shortcuts),
     finalizeMessage: String(input.finalizeMessage ?? '').trim().slice(0, 4000) || DEFAULTS.finalizeMessage,
     autoOpenObsidian: input.autoOpenObsidian === undefined ? true : Boolean(input.autoOpenObsidian),
-    openLinksInCockpit: input.openLinksInCockpit === undefined ? true : Boolean(input.openLinksInCockpit)
+    openLinksInCockpit: input.openLinksInCockpit === undefined ? true : Boolean(input.openLinksInCockpit),
+    pomodoro: sanitizePomodoroConfig(input.pomodoro),
+    quickCapture: input.quickCapture === undefined ? true : Boolean(input.quickCapture),
+    dailyDir: sanitizeDailyDir(input.dailyDir)
   }
   store().set('config', next)
   return next

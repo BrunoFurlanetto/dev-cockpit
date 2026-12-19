@@ -1,6 +1,9 @@
+import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Notification, screen, shell } from 'electron'
-import { IPC, type AppConfig, type CloneResult, type CreateRepoResult, type ContainerAction, type PtyCreateOptions, type PtyCreated } from '@shared/ipc'
+import { IPC, type AppConfig, type CloneResult, type CreateRepoResult, type ContainerAction, type PtyCreateOptions, type PtyCreated, type SaveResult, type TodosChange } from '@shared/ipc'
+import { parseDay } from '@shared/dates'
+import { reportCsv } from '@shared/report'
 import { getConfig, isConfigured, setConfig } from './config'
 import { listProjects, resolveProjectPath } from './projects'
 import {
@@ -75,6 +78,19 @@ import {
   toggleDevtools,
   wasOpenLastTime
 } from './browser'
+import { applyCaptureShortcut, captureStatus, closeCapture, initCapture, openCapture, stopCapture } from './capture'
+import { getDaily, getReport, saveDaily } from './daily'
+import {
+  focusPause,
+  focusResume,
+  focusStart,
+  focusStop,
+  holdNotice,
+  pomodoroCounts,
+  pomodoroState,
+  startPomodoro,
+  stopPomodoroClock
+} from './pomodoro'
 import { killAll, killSession, resizeSession, shellName, spawnSession, writeSession } from './pty'
 import { listSshServers, removeSshServer, resolveSshCommand, saveSshServer, sshPassword } from './ssh'
 import { passwordResponder } from './sshCore'
@@ -84,6 +100,11 @@ import {
   getPromptHistory,
   getTodos,
   saveTodos,
+  addTodo,
+  allTodos,
+  getResumeNotes,
+  setResumeNote,
+  setTodoDone,
   todoCounts,
   getWindowState,
   savePrompt,
@@ -99,6 +120,7 @@ import {
   type WindowState
 } from './state'
 import {
+  getActiveProject,
   registerInput,
   setActiveProject,
   setFocused,
@@ -223,12 +245,31 @@ function openExternalSafe(url: string): void {
   }
 }
 
+/** Notificação do Windows; o clique traz a janela e, com tag, leva ao projeto e à sessão. */
+function showNotification(title: string, body: string, tag: string): void {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title: title.slice(0, 120), body: body.slice(0, 300), silent: false })
+  n.on('click', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+    if (tag) mainWindow.webContents.send(IPC.notifyClick, tag)
+  })
+  n.show()
+}
+
+function sendMain(channel: string, ...args: unknown[]): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
+}
+
 function registerIpc(): void {
   ipcMain.handle(IPC.configGet, () => (isConfigured() ? getConfig() : null))
   ipcMain.handle(IPC.configSet, (_e, cfg: AppConfig) => {
     const before = getConfig().vaultDir
     const saved = setConfig(cfg)
     if (saved.vaultDir !== before) void startVault(saved.vaultDir)
+    applyCaptureShortcut()
     return saved
   })
 
@@ -456,20 +497,10 @@ function registerIpc(): void {
 
   // Claude: estado das sessões, notificações e histórico de prompts.
   ipcMain.handle(IPC.claudeStates, () => getSessionStates())
-  ipcMain.on(IPC.notifyShow, (e, title: unknown, body: unknown, tag: unknown) => {
-    if (!Notification.isSupported()) return
-    const n = new Notification({ title: str(title).slice(0, 120), body: str(body).slice(0, 300), silent: false })
-    const sender = e.sender
-    n.on('click', () => {
-      const win = BrowserWindow.fromWebContents(sender)
-      if (win) {
-        if (win.isMinimized()) win.restore()
-        win.show()
-        win.focus()
-      }
-      if (!sender.isDestroyed()) sender.send(IPC.notifyClick, str(tag))
-    })
-    n.show()
+  ipcMain.on(IPC.notifyShow, (_e, input: unknown) => {
+    const n = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+    const notice = { title: str(n['title']), body: str(n['body']), tag: str(n['tag']), project: str(n['project']) }
+    if (!holdNotice(notice, n['kind'] === 'approval' ? 'approval' : 'done')) showNotification(notice.title, notice.body, notice.tag)
   })
   ipcMain.handle(IPC.promptHistory, (_e, p: unknown) => getPromptHistory(str(p)))
   ipcMain.handle(IPC.promptSave, (_e, p: unknown, entry: unknown) => savePrompt(p, entry))
@@ -547,8 +578,78 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.githubSetToken, (_e, t: unknown) => setGithubToken(typeof t === 'string' && t.trim() ? t : null))
   ipcMain.handle(IPC.todosGet, (_e, id: unknown) => getTodos(id))
-  ipcMain.handle(IPC.todosSet, (_e, id: unknown, items: unknown) => saveTodos(id, items))
+  const todosChanged = (projectId: unknown, source: TodosChange['source']): void =>
+    sendMain(IPC.todosChanged, { projectId: String(projectId), source } satisfies TodosChange)
+  ipcMain.handle(IPC.todosSet, (_e, id: unknown, items: unknown) => {
+    const list = saveTodos(id, items)
+    todosChanged(id, 'set')
+    return list
+  })
   ipcMain.handle(IPC.todosCounts, () => todoCounts())
+  ipcMain.handle(IPC.todosAll, () => allTodos())
+  ipcMain.handle(IPC.todosAdd, (_e, id: unknown, text: unknown) => {
+    projectPath(id)
+    const item = addTodo(id, text)
+    if (item) todosChanged(id, 'op')
+    return item
+  })
+  ipcMain.handle(IPC.todosToggle, (_e, id: unknown, todoId: unknown, done: unknown) => {
+    const ok = setTodoDone(id, todoId, Boolean(done))
+    if (ok) todosChanged(id, 'op')
+    return ok
+  })
+
+  // Pomodoro.
+  const idOrNull = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+  ipcMain.handle(IPC.pomodoroGet, () => pomodoroState())
+  ipcMain.on(IPC.pomodoroStart, (_e, projectId: unknown, todoId: unknown) => focusStart(idOrNull(projectId), idOrNull(todoId)))
+  ipcMain.on(IPC.pomodoroPause, () => focusPause())
+  ipcMain.on(IPC.pomodoroResume, () => focusResume())
+  ipcMain.on(IPC.pomodoroStop, () => focusStop())
+  ipcMain.handle(IPC.pomodoroCounts, () => pomodoroCounts())
+
+  // Captura rápida: projetos na ordem do último acesso.
+  ipcMain.handle(IPC.captureInfo, async () => {
+    const { lastOpened } = getInitialState()
+    const projects = (await listProjects(getConfig().projectsDir))
+      .map((p) => ({ id: p.id, name: p.name }))
+      .sort((a, b) => (lastOpened[b.id] ?? 0) - (lastOpened[a.id] ?? 0))
+    const active = getActiveProject()
+    return { projects, suggested: projects.find((p) => p.id === active)?.id ?? projects[0]?.id ?? null }
+  })
+  ipcMain.on(IPC.captureOpen, () => openCapture())
+  ipcMain.on(IPC.captureClose, () => closeCapture())
+  ipcMain.handle(IPC.captureStatus, () => captureStatus())
+
+  // Onde parei.
+  ipcMain.handle(IPC.resumeNotesGet, () => getResumeNotes())
+  ipcMain.handle(IPC.resumeNotesSet, (_e, id: unknown, text: unknown) => setResumeNote(id, text))
+
+  // Relatório de tempo e resumo do dia.
+  const day = (v: unknown): string => {
+    if (!parseDay(v)) throw new Error('Data inválida')
+    return v as string
+  }
+  ipcMain.handle(IPC.reportGet, (_e, from: unknown, to: unknown) => getReport(day(from), day(to)))
+  ipcMain.handle(IPC.reportExport, async (e, from: unknown, to: unknown): Promise<SaveResult> => {
+    const csv = reportCsv(getReport(day(from), day(to)))
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts: Electron.SaveDialogOptions = {
+      title: 'Exportar relatório de tempo',
+      defaultPath: join(app.getPath('documents'), `tempo-${day(from)}-a-${day(to)}.csv`),
+      filters: [{ name: 'CSV', extensions: ['csv'] }]
+    }
+    const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true, message: '' }
+    try {
+      await fs.writeFile(r.filePath, csv, 'utf8')
+      return { ok: true, path: r.filePath }
+    } catch (err) {
+      return { ok: false, canceled: false, message: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle(IPC.dailyGet, (_e, d: unknown) => getDaily(day(d)))
+  ipcMain.handle(IPC.dailySave, (_e, d: unknown) => saveDaily(day(d)))
   const fromBrowser = (handler: (...args: unknown[]) => void) => (e: Electron.IpcMainEvent, ...args: unknown[]) => {
     if (isBrowserWindow(e.sender)) handler(...args)
   }
@@ -596,6 +697,7 @@ if (!gotLock) {
     startTimeTracking((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.timeChanged, s)
     })
+    startPomodoro({ changed: (s) => sendMain(IPC.pomodoroChanged, s), notify: showNotification })
     startDocker((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.dockerChanged, s)
     })
@@ -607,6 +709,13 @@ if (!gotLock) {
       },
       mainWindow: () => mainWindow,
       cdp: cdpAtStartup
+    })
+    initCapture({
+      preload: join(__dirname, '../preload/index.js'),
+      loadUi: (w) => {
+        if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) void w.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/capture.html`)
+        else void w.loadFile(join(__dirname, '../renderer/capture.html'))
+      }
     })
     void loadExtensions(getConfig().extensions)
     void startVault(getConfig().vaultDir, (change) => {
@@ -626,6 +735,7 @@ if (!gotLock) {
   app.on('before-quit', () => {
     markQuitting()
     stopTimeTracking()
+    stopPomodoroClock()
     stopDocker()
     stopClaudeHooks()
     void stopVault()
@@ -634,6 +744,7 @@ if (!gotLock) {
     cancelClone()
     killAll()
   })
+  app.on('will-quit', () => stopCapture())
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })

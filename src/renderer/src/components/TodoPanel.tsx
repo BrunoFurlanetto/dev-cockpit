@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TodoItem } from '@shared/ipc'
+import { usePomodoro, usePomodoroCounts } from '../usePomodoro'
 import { ChevronIcon, CloseIcon } from './Icons'
+import { FocusButton, PomodoroCount } from './TodayView'
 
 interface Props {
   projectId: string
@@ -14,12 +16,18 @@ interface Props {
 
 function TodoRow({
   item,
+  pomodoros,
+  focusing,
+  onFocus,
   onToggle,
   onEdit,
   onDelete,
   dragProps
 }: {
   item: TodoItem
+  pomodoros: number | undefined
+  focusing: boolean
+  onFocus: () => void
   onToggle: () => void
   onEdit: (text: string) => void
   onDelete: () => void
@@ -43,7 +51,7 @@ function TodoRow({
   }
 
   return (
-    <div className={`todo-row ${item.done ? 'done' : ''}`} data-todo={item.text} {...dragProps}>
+    <div className={`todo-row ${item.done ? 'done' : ''} ${focusing ? 'focusing' : ''}`} data-todo={item.text} {...dragProps}>
       <button
         className="todo-check"
         role="checkbox"
@@ -71,6 +79,8 @@ function TodoRow({
           {item.text}
         </span>
       )}
+      <PomodoroCount n={pomodoros} />
+      {!item.done && <FocusButton text={item.text} onClick={onFocus} />}
       <button className="todo-del" aria-label={`Apagar "${item.text}"`} title="Apagar" onClick={onDelete}>
         <CloseIcon size={9} />
       </button>
@@ -86,8 +96,15 @@ export function TodoPanel({ projectId, collapsed, style, tabs, onToggleCollapse,
   const [dropTarget, setDropTarget] = useState<string | null>(null)
 
   useEffect(() => {
-    void window.cockpit.todos.get(projectId).then(setItems)
+    const load = (): void => void window.cockpit.todos.get(projectId).then(setItems)
+    load()
+    // Só mudanças de fora do painel: as dele já estão na tela.
+    return window.cockpit.todos.onChanged((c) => {
+      if (c.projectId === projectId && c.source === 'op') load()
+    })
   }, [projectId])
+  const pomodoro = usePomodoro()
+  const pomodoros = usePomodoroCounts(pomodoro)
 
   const pendingCb = useRef(onPendingChange)
   pendingCb.current = onPendingChange
@@ -160,6 +177,9 @@ export function TodoPanel({ projectId, collapsed, style, tabs, onToggleCollapse,
       <div key={t.id} className={dropClass}>
         <TodoRow
           item={t}
+          pomodoros={pomodoros[t.id]}
+          focusing={pomodoro.phase === 'focus' && pomodoro.todoId === t.id}
+          onFocus={() => window.cockpit.pomodoro.start(projectId, t.id)}
           dragProps={rest}
           onToggle={() => items && update(items.map((x) => (x.id === t.id ? { ...x, done: !x.done, doneAt: x.done ? null : Date.now() } : x)))}
           onEdit={(text) => items && update(items.map((x) => (x.id === t.id ? { ...x, text } : x)))}

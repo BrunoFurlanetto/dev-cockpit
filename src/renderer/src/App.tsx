@@ -14,10 +14,11 @@ import type {
   VaultNote,
   VaultSummary,
   ClaudeSessionState,
+  ResumeNote,
   GraphStatus,
   ObsidianStatus
 } from '@shared/ipc'
-import { TitleBar } from './components/TitleBar'
+import { TitleBar, TODAY } from './components/TitleBar'
 import { Setup, type Section } from './components/Setup'
 import { Home } from './components/Home'
 import { CloneDialog } from './components/CloneDialog'
@@ -25,6 +26,10 @@ import { CreateRepoDialog } from './components/CreateRepoDialog'
 import { ProjectView, type ClaudeTab } from './components/ProjectView'
 import type { PromptSource } from './prPrompt'
 import { PromptDialog, type ClaudeSessionRef, type PromptTarget } from './components/PromptDialog'
+import { TodayView, type TodayTab } from './components/TodayView'
+import { ResumeBanner, ResumeNoteDialog } from './components/ResumeNote'
+import { PomodoroWidget } from './components/PomodoroWidget'
+import { toggleFocus, usePomodoro } from './usePomodoro'
 import { ModelNotice } from './components/ModelNotice'
 import { Toast } from './components/Toast'
 import { Palette, type PaletteItem } from './components/Palette'
@@ -38,6 +43,9 @@ interface RestoreInfo {
   terminals?: SavedTerminal[]
   current?: number
 }
+
+/** Abas fixas, que não são projetos. */
+const FIXED_TABS = ['home', TODAY]
 
 const ACTIVITY_THROTTLE_MS = 10_000
 
@@ -162,6 +170,11 @@ export function App(): React.JSX.Element {
   const [layouts, setLayouts] = useState<Record<string, PanelLayout>>({})
   const [savedLayouts, setSavedLayouts] = useState<Set<string>>(new Set())
   const [time, setTime] = useState<TimeSummary>({ today: {}, week: {} })
+  const [todayTab, setTodayTab] = useState<TodayTab>('day')
+  const pomodoro = usePomodoro()
+  const [resumeNotes, setResumeNotes] = useState<Record<string, ResumeNote>>({})
+  /** Diálogo "onde parei": fechando o projeto ou só editando a nota. */
+  const [noteDialog, setNoteDialog] = useState<{ projectId: string; closing: boolean } | null>(null)
   const [cloneOpen, setCloneOpen] = useState(false)
   const [createRepoOpen, setCreateRepoOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -185,6 +198,10 @@ export function App(): React.JSX.Element {
       setVaultSummary(c.summary)
       void window.cockpit.vault.index().then(setVaultIndex)
     })
+  }, [])
+
+  useEffect(() => {
+    void window.cockpit.resumeNotes.get().then(setResumeNotes)
   }, [])
 
   useEffect(() => {
@@ -285,7 +302,7 @@ export function App(): React.JSX.Element {
   // ---------- Tempo ----------
 
   const showSetup = screen === 'setup' || settingsOpen
-  const timedProject = !showSetup && active !== 'home' ? active : null
+  const timedProject = !showSetup && !FIXED_TABS.includes(active) ? active : null
 
   useEffect(() => {
     window.cockpit.time.setActive(timedProject)
@@ -345,10 +362,16 @@ export function App(): React.JSX.Element {
     openProject(p)
   }
 
+  // Fechar passa pelo diálogo "onde parei", que também confirma o fim das sessões.
   const closeProject = (id: string): void => {
-    const p = openTabs.find((t) => t.id === id)
-    if (!p) return
-    if (!window.confirm(`Fechar ${p.name}? As sessões de terminal deste projeto serão encerradas.`)) return
+    if (openTabs.some((t) => t.id === id)) setNoteDialog({ projectId: id, closing: true })
+  }
+
+  const saveResumeNote = (id: string, text: string): void => {
+    void window.cockpit.resumeNotes.set(id, text).then(setResumeNotes)
+  }
+
+  const closeNow = (id: string): void => {
     const idx = openTabs.findIndex((t) => t.id === id)
     const next = openTabs.filter((t) => t.id !== id)
     delete terminals.current[id]
@@ -378,7 +401,7 @@ export function App(): React.JSX.Element {
   }
 
   const cycleTab = (dir: number): void => {
-    const order = ['home', ...openTabs.map((t) => t.id)]
+    const order = [...FIXED_TABS, ...openTabs.map((t) => t.id)]
     const i = order.indexOf(active)
     setSettingsOpen(false)
     setActive(order[(i + dir + order.length) % order.length])
@@ -403,16 +426,20 @@ export function App(): React.JSX.Element {
         const before = prev[s.sessionId]?.state
         const waitingNow = s.state === 'waiting' || s.state === 'approval'
         const waitingBefore = before === 'waiting' || before === 'approval'
-        if (waitingNow && !waitingBefore && configRef.current?.notifications) {
+        // Um pedido de aprovação avisa mesmo que a sessão já estivesse esperando.
+        const approvalNow = s.state === 'approval' && before !== 'approval'
+        if (((waitingNow && !waitingBefore) || approvalNow) && configRef.current?.notifications) {
           const pid = Object.entries(claudeTabsRef.current).find(([, tabs]) => tabs.some((t) => t.sessionId === s.sessionId))?.[0]
           // Notifica só se você não está olhando para aquela sessão.
           if (pid && (!document.hasFocus() || activeRef.current !== pid)) {
             const name = projectsRef.current?.find((p) => p.id === pid)?.name ?? pid
-            window.cockpit.notify.show(
-              `Claude esperando você · ${name}`,
-              s.state === 'approval' ? 'Pedindo aprovação para continuar.' : 'Terminou de responder.',
-              `${pid}::${s.sessionId}`
-            )
+            window.cockpit.notify.show({
+              title: `Claude esperando você · ${name}`,
+              body: s.state === 'approval' ? 'Pedindo aprovação para continuar.' : 'Terminou de responder.',
+              tag: `${pid}::${s.sessionId}`,
+              project: name,
+              kind: s.state === 'approval' ? 'approval' : 'done'
+            })
           }
         }
         return { ...prev, [s.sessionId]: s }
@@ -497,6 +524,8 @@ export function App(): React.JSX.Element {
     if (action === 'palette') setPaletteOpen((o) => !o)
     else if (action === 'browser') window.cockpit.browser.open()
     else if (action === 'settings') setSettingsOpen((o) => !o)
+    else if (action === 'focus') toggleFocus(pomodoro, ap?.id ?? null)
+    else if (action === 'capture') window.cockpit.capture.open()
     else if (action === 'nextTab') cycleTab(1)
     else if (action === 'prevTab') cycleTab(-1)
     else if (action === 'review' && ap) sendRequest(ap.id, { type: 'toggleReview' })
@@ -507,6 +536,12 @@ export function App(): React.JSX.Element {
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
+
+  /** Abertos, depois fixados, depois por último acesso. */
+  const orderedProjects = [...(projects ?? [])].sort((a, b) => {
+    const rank = (p: ProjectInfo): number => (openTabs.some((t) => t.id === p.id) ? 0 : pinned.includes(p.id) ? 1 : 2)
+    return rank(a) - rank(b) || (lastOpened[b.id] ?? 0) - (lastOpened[a.id] ?? 0)
+  })
 
   const paletteItems: PaletteItem[] = []
   if (paletteOpen) {
@@ -527,11 +562,7 @@ export function App(): React.JSX.Element {
       }
     }
     const openIds = new Set(openTabs.map((t) => t.id))
-    const ordered = [...(projects ?? [])].sort((a, b) => {
-      const rank = (p: ProjectInfo): number => (openIds.has(p.id) ? 0 : pinned.includes(p.id) ? 1 : 2)
-      return rank(a) - rank(b) || (lastOpened[b.id] ?? 0) - (lastOpened[a.id] ?? 0)
-    })
-    for (const p of ordered) {
+    for (const p of orderedProjects) {
       paletteItems.push({
         id: `project:${p.id}`,
         group: 'project',
@@ -595,14 +626,33 @@ export function App(): React.JSX.Element {
         undefined,
         'fixar alfinete'
       )
+      action('resume-note', 'Anotar onde parei', () => setNoteDialog({ projectId: ap.id, closing: false }), undefined, 'nota retomar lembrete')
       action('close', `Fechar aba ${ap.name}`, () => closeProject(ap.id), undefined, 'fechar projeto')
     }
     action('home', 'Ir para Projetos', () => {
       setSettingsOpen(false)
       setActive('home')
     }, undefined, 'home inicio')
+    const openToday = (tab: TodayTab) => (): void => {
+      setSettingsOpen(false)
+      setTodayTab(tab)
+      setActive(TODAY)
+    }
+    action('today', 'Meu dia', openToday('day'), undefined, 'hoje tarefas pendências resumo standup')
+    action('report', 'Relatório de tempo', openToday('report'), undefined, 'horas semana mês csv exportar')
+    action(
+      'focus',
+      pomodoro.phase === 'focus' ? (pomodoro.endsAt !== null ? 'Pausar foco' : 'Continuar foco') : 'Começar foco (pomodoro)',
+      () => toggleFocus(pomodoro, ap?.id ?? null),
+      formatCombo(shortcuts.focus),
+      'pomodoro timer foco'
+    )
+    if (pomodoro.phase !== 'idle') {
+      action('focus-stop', pomodoro.phase === 'focus' ? 'Encerrar foco' : 'Pular pausa', () => window.cockpit.pomodoro.stop(), undefined, 'pomodoro parar')
+    }
+    action('capture', 'Captura rápida', () => window.cockpit.capture.open(), formatCombo(shortcuts.capture), 'nova tarefa todo anotar')
     action('next-tab', 'Próxima aba', () => {
-      const order = ['home', ...openTabs.map((t) => t.id)]
+      const order = [...FIXED_TABS, ...openTabs.map((t) => t.id)]
       setActive(order[(order.indexOf(active) + 1) % order.length])
     }, formatCombo(shortcuts.nextTab))
     action('browser', 'Abrir janela do navegador', () => window.cockpit.browser.open(), formatCombo(shortcuts.browser), 'browser chrome web')
@@ -619,6 +669,16 @@ export function App(): React.JSX.Element {
         active={settingsOpen ? '' : active}
         showTabs={screen === 'main'}
         timer={timer}
+        pomodoro={
+          screen === 'main' && config ? (
+            <PomodoroWidget
+              state={pomodoro}
+              config={config.pomodoro}
+              project={activeProject && !showSetup ? activeProject : null}
+              combo={formatCombo(shortcuts.focus)}
+            />
+          ) : null
+        }
         engine={screen === 'main' ? (docker?.engine ?? null) : null}
         onSelect={(id) => {
           setSettingsOpen(false)
@@ -632,6 +692,13 @@ export function App(): React.JSX.Element {
       />
 
       {screen === 'main' && <ModelNotice projectId={openTabs.find((t) => t.id === active)?.id ?? null} />}
+      {activeProject && !showSetup && resumeNotes[activeProject.id] && (
+        <ResumeBanner
+          note={resumeNotes[activeProject.id]}
+          onEdit={() => setNoteDialog({ projectId: activeProject.id, closing: false })}
+          onDismiss={() => saveResumeNote(activeProject.id, '')}
+        />
+      )}
 
       <div className="app-body">
         {showSetup && (
@@ -665,6 +732,17 @@ export function App(): React.JSX.Element {
                 onRefresh={() => void loadProjects()}
                 onClone={() => setCloneOpen(true)}
                 onCreateRepo={() => setCreateRepoOpen(true)}
+              />
+            </div>
+            <div className="view" hidden={showSetup || active !== TODAY}>
+              <TodayView
+                active={!showSetup && active === TODAY}
+                tab={todayTab}
+                onTab={setTodayTab}
+                projects={orderedProjects}
+                hasVault={config.vaultDir !== ''}
+                pomodoro={pomodoro}
+                onOpen={openProject}
               />
             </div>
             {/* Projetos abertos ficam montados (escondidos) para manter as sessões vivas. */}
@@ -725,6 +803,20 @@ export function App(): React.JSX.Element {
           />
         )}
 
+        {noteDialog && (
+          <ResumeNoteDialog
+            projectName={projects?.find((p) => p.id === noteDialog.projectId)?.name ?? noteDialog.projectId}
+            closing={noteDialog.closing}
+            initial={resumeNotes[noteDialog.projectId]?.text ?? ''}
+            onCancel={() => setNoteDialog(null)}
+            onConfirm={(text) => {
+              saveResumeNote(noteDialog.projectId, text)
+              if (noteDialog.closing) closeNow(noteDialog.projectId)
+              setNoteDialog(null)
+            }}
+          />
+        )}
+
         {cloneOpen && config && <CloneDialog projectsDir={config.projectsDir} onCloned={(id) => void onCloned(id)} onClose={() => setCloneOpen(false)} />}
         {createRepoOpen && config && (
           <CreateRepoDialog projectsDir={config.projectsDir} onCreated={(id) => void onCloned(id)} onClose={() => setCreateRepoOpen(false)} />
@@ -782,6 +874,12 @@ Depois, clique em "verificar" no rodapé.`
             <EngineLabel docker={docker} />
             {vaultSummary?.name && <span>vault: {vaultSummary.name}</span>}
             <span>{savedLayouts.has(activeProject.id) ? `layout salvo: ${activeProject.name}` : 'layout padrão'}</span>
+          </>
+        ) : active === TODAY && !showSetup ? (
+          <>
+            <span>tarefas, tempo e commits de todos os projetos</span>
+            <span className="spacer" />
+            <span>captura rápida: {config?.quickCapture ? formatCombo(shortcuts.capture) : 'desligada'}</span>
           </>
         ) : (
           <>

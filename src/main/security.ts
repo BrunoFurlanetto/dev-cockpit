@@ -82,7 +82,7 @@ async function gitProblem(cwd: string): Promise<string | null> {
   return 'Esta pasta ainda não é um repositório git.'
 }
 
-async function protectionOf(projectId: string, cwd: string): Promise<Protection> {
+export async function protectionOf(projectId: string, cwd: string): Promise<Protection> {
   const problem = await gitProblem(cwd)
   if (problem) return { state: 'unknown', tested: false, message: problem }
   const last = tested.get(projectId)

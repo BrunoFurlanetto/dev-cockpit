@@ -50,6 +50,7 @@ import {
   stopClaudeHooks
 } from './claudeHooks'
 import { approveSpec, featureDetail, featureList, linkProject, projectAlerts, projectDraft, specByPath } from './features'
+import { projectSetup } from './setup'
 import { markSecret, scanHistory, securityView, testProtection, watchStatuses } from './security'
 import { validateRepoName } from '@shared/repoName'
 import type { ActionResult } from '@shared/sdd'
@@ -530,6 +531,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.sddFeature, (_e, id: unknown, p: unknown) => featureDetail(pid(id), projectPath(id), str(p)))
   ipcMain.handle(IPC.sddSpec, (_e, p: unknown) => specByPath(str(p)))
   ipcMain.handle(IPC.sddDraft, (_e, id: unknown) => projectDraft(pid(id), projectPath(id)))
+  ipcMain.handle(IPC.sddSetup, (_e, id: unknown) => projectSetup(pid(id), projectPath(id)))
   ipcMain.handle(IPC.sddApprove, (e, id: unknown, p: unknown, hash: unknown): Promise<ActionResult> | ActionResult => {
     if (e.sender !== mainWindow?.webContents) return { ok: false, canceled: false, message: 'A aprovação só vale pela janela principal.' }
     // Com o CDP ligado, qualquer processo local (um agente, por exemplo) controla esta janela e clicaria por você.

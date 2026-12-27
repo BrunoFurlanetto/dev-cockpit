@@ -21,6 +21,7 @@ vi.mock('../src/main/tool', () => ({
 
 import { approveSpec, featureDetail, featureList, projectAlerts, projectDraft } from '../src/main/features'
 import { markSecret, securityView } from '../src/main/security'
+import { hasFeatureList, projectSetup } from '../src/main/setup'
 import { startVault, stopVault } from '../src/main/vault'
 
 const SPEC = `---
@@ -151,4 +152,22 @@ test('marcar achado só acrescenta linhas ao arquivo compartilhado', async () =>
   expect(await markSecret('meu-app', id, 'revoked')).toMatchObject({ ok: false })
   expect(readFileSync(file, 'utf8')).toBe('outro formato\n')
   rmSync(file)
+})
+
+test('lista "Ao terminar" confere o repositório e o vault de verdade', async () => {
+  const done = async (): Promise<boolean[]> => (await projectSetup('meu-app', cwd)).map((s) => s.done)
+  // Já há spec no vault; o resto falta.
+  expect(await done()).toEqual([false, false, false, false, true])
+  expect((await projectSetup('meu-app', cwd))[0].detail).toBe('falta .git, .gitignore, .env.example')
+  mkdirSync(join(cwd, '.git'))
+  for (const f of ['.gitignore', '.env.example', 'CLAUDE.md']) writeFileSync(join(cwd, f), '')
+  const hooks = join(h.home, 'hooks')
+  mkdirSync(hooks)
+  for (const f of ['pre-commit', 'pre-push']) writeFileSync(join(hooks, f), '')
+  const before = h.reply
+  h.reply = (args) => ({ code: 0, stdout: args.includes('core.hooksPath') ? hooks : '', stderr: '' })
+  expect(await done()).toEqual([true, true, false, true, true])
+  h.reply = before
+  expect(hasFeatureList('## 📋 Features em ordem\n1. Cadastro — depende de: —')).toBe(true)
+  expect(hasFeatureList('## Features em ordem\n1. [feature]\n## Outra\n1. x')).toBe(false)
 })

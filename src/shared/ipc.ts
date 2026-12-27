@@ -1,6 +1,6 @@
 // Tipos e canais compartilhados entre main, preload e renderer.
 import type { ClaudeLimits } from './limits'
-import type { ActionResult, FeatureDetail, FeatureList, ProjectAlerts, ProjectDraft, SecretStatus, SecurityView } from './sdd'
+import type { ActionResult, FeatureDetail, FeatureList, ProjectAlerts, ProjectDraft, SetupItem, SecretStatus, SecurityView } from './sdd'
 import type { ShortcutMap } from './shortcuts'
 import type { ModelPatch, NewestModels } from './models'
 import type { VaultMode } from './vaultMode'
@@ -618,6 +618,7 @@ export const IPC = {
   sddSpec: 'sdd:spec',
   sddApprove: 'sdd:approve',
   sddDraft: 'sdd:draft',
+  sddSetup: 'sdd:setup',
   securityGet: 'security:get',
   securityTest: 'security:test',
   securityScan: 'security:scan',
@@ -852,6 +853,7 @@ export interface CockpitApi {
     /** Só com clique do usuário; `hash` é o do texto que estava na tela. */
     approve(projectId: string, path: string, hash: string): Promise<ActionResult>
     draft(projectId: string): Promise<ProjectDraft | null>
+    setup(projectId: string): Promise<SetupItem[]>
   }
   security: {
     get(projectId: string): Promise<SecurityView>

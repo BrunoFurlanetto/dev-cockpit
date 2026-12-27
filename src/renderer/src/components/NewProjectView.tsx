@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ProjectInfo, VaultChange } from '@shared/ipc'
-import type { ProjectDraft } from '@shared/sdd'
+import type { ProjectDraft, SetupItem } from '@shared/sdd'
 
 interface Props {
   project: ProjectInfo
@@ -13,13 +13,8 @@ interface Props {
 
 const LABELS = ['Por quê', 'O quê', 'Regras', 'Como', 'Visual', 'Fechamento']
 const STATE = { approved: 'Aprovada', current: 'Em andamento', next: 'A seguir' }
-const AT_THE_END = [
-  'Repositório com .gitignore e .env.example',
-  'Proteção contra segredos testada',
-  'Notas do projeto no Vault',
-  'CLAUDE.md com o time de agentes',
-  'Primeira feature pronta para a Marina'
-]
+/** Os arquivos do repositório não avisam quando mudam: a tela confere enquanto está aberta. */
+const SETUP_POLL_MS = 5_000
 
 /** Ficha da entrevista, preenchida a partir do rascunho que a skill grava no vault. */
 export function NewProjectView({ project, visible, vaultChange, onResume, onSave, onNote }: Props): React.JSX.Element {
@@ -31,6 +26,23 @@ export function NewProjectView({ project, visible, vaultChange, onResume, onSave
     void window.cockpit.sdd.draft(project.id).then((d) => alive && setDraft(d))
     return () => {
       alive = false
+    }
+  }, [project.id, visible, vaultChange])
+  const [setup, setSetup] = useState<SetupItem[]>([])
+  useEffect(() => {
+    if (!visible) return
+    let alive = true
+    let timer = 0
+    const check = async (): Promise<void> => {
+      const r = await window.cockpit.sdd.setup(project.id).catch(() => null)
+      if (!alive) return
+      if (r) setSetup(r)
+      timer = window.setTimeout(() => void check(), SETUP_POLL_MS)
+    }
+    void check()
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
     }
   }, [project.id, visible, vaultChange])
   // Fase aprovada: a ficha acompanha, mesmo que você estivesse olhando outra.
@@ -101,9 +113,15 @@ export function NewProjectView({ project, visible, vaultChange, onResume, onSave
 
         <section>
           <span className="label">Ao terminar</span>
+          {draft?.done && setup.some((s) => !s.done) && <p className="muted">Quem faz estes passos é o Claude, na mesma conversa. Responda no terminal até a lista fechar.</p>}
+          {setup.length > 0 && setup.every((s) => s.done) && <p className="muted">Tudo pronto. Próximo passo: planejar a primeira feature, na tela Features.</p>}
           <ul className="np-end">
-            {AT_THE_END.map((t) => (
-              <li key={t}>{t}</li>
+            {setup.map((s) => (
+              <li key={s.label} className={s.done ? 'done' : ''}>
+                {s.label}
+                <span className="sr-only">{s.done ? ' (pronto)' : ' (pendente)'}</span>
+                {s.detail && <small>{s.detail}</small>}
+              </li>
             ))}
           </ul>
         </section>

@@ -135,6 +135,13 @@ export interface ProjectDraft {
   done: boolean
 }
 
+/** Passo do fim da entrevista, conferido no disco e no vault. */
+export interface SetupItem {
+  label: string
+  done: boolean
+  detail: string | null
+}
+
 /** Avisos do card na home. */
 export interface ProjectAlerts {
   critical: number

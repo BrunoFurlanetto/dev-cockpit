@@ -123,7 +123,8 @@ const api: CockpitApi = {
     feature: (id, path) => ipcRenderer.invoke(IPC.sddFeature, id, path),
     spec: (path) => ipcRenderer.invoke(IPC.sddSpec, path),
     approve: (id, path, hash) => ipcRenderer.invoke(IPC.sddApprove, id, path, hash),
-    draft: (id) => ipcRenderer.invoke(IPC.sddDraft, id)
+    draft: (id) => ipcRenderer.invoke(IPC.sddDraft, id),
+    setup: (id) => ipcRenderer.invoke(IPC.sddSetup, id)
   },
   security: {
     get: (id) => ipcRenderer.invoke(IPC.securityGet, id),

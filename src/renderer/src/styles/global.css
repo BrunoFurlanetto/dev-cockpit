@@ -3969,6 +3969,14 @@ button.today-project:hover {
   color: var(--muted);
   margin-right: 8px;
 }
+.np-end li.done::before {
+  content: '●';
+  color: var(--ok);
+}
+.np-end small {
+  margin-left: 8px;
+  color: var(--muted);
+}
 
 .alert-tag {
   background: transparent;
@@ -4060,5 +4068,15 @@ button.today-project:hover {
   white-space: nowrap;
 }
 .palette-btn {
+  white-space: nowrap;
+}
+
+/* Só para leitor de tela. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }

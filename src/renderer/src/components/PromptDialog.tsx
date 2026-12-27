@@ -15,6 +15,12 @@ export interface ClaudeSessionRef {
 
 export type PromptTarget = 'new' | string
 
+/** Sessão escolhida depois que a lista muda: a escolha fica enquanto valer; trocar de projeto volta à primeira aberta. */
+export function nextTarget(current: PromptTarget, sessionIds: string[], projectChanged: boolean): PromptTarget {
+  if (!projectChanged && (current === 'new' || sessionIds.includes(current))) return current
+  return sessionIds[0] ?? 'new'
+}
+
 interface Props {
   /** Nota do vault (Implementar com Claude) ou comentários de um PR. */
   source: PromptSource
@@ -159,10 +165,13 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
   // Sessão já aberta não troca de agente: só dá para mencionar.
   const how: AgentHow = target === 'new' ? agentHow : 'mention'
 
-  // Ao trocar de projeto, a sessão volta para a primeira disponível (ou nova).
+  // A lista muda a cada aviso de estado do Claude; isso não pode desfazer a escolha.
+  const targetProject = useRef(projectId)
   useEffect(() => {
-    const list = sessionsByProject[projectId] ?? []
-    setTarget((t) => (t !== 'new' && list.some((s) => s.sessionId === t) ? t : (list[0]?.sessionId ?? 'new')))
+    const ids = (sessionsByProject[projectId] ?? []).map((x) => x.sessionId)
+    const changed = targetProject.current !== projectId
+    targetProject.current = projectId
+    setTarget((t) => nextTarget(t, ids, changed))
   }, [projectId, sessionsByProject])
 
   const send = (): void => {

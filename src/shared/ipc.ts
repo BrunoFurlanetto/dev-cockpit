@@ -1,6 +1,7 @@
 // Tipos e canais compartilhados entre main, preload e renderer.
 import type { ClaudeLimits } from './limits'
 import type { ActionResult, FeatureDetail, FeatureList, ProjectAlerts, ProjectDraft, SetupItem, SecretStatus, SecurityView } from './sdd'
+import type { BoardAnswer, PendingAsk } from './board'
 import type { ShortcutMap } from './shortcuts'
 import type { ModelPatch, NewestModels } from './models'
 import type { VaultMode } from './vaultMode'
@@ -133,6 +134,8 @@ export interface PtyExit {
 
 // ---------- Etapa 2: sessão, fixados, layout, tempo ----------
 
+export type BoardKind = 'project' | 'feature'
+
 export interface SavedTerminal {
   /** Sessões 'command' não são restauradas. */
   kind: Exclude<SessionKind, 'command'>
@@ -142,6 +145,8 @@ export interface SavedTerminal {
   hadPrompt?: boolean
   /** Agente da sessão (`--agent`), repetido ao retomar. */
   agent?: string
+  /** Entrevista respondida no quadro. */
+  board?: BoardKind
 }
 
 export interface SavedSession {
@@ -327,6 +332,12 @@ export interface ClaudeSessionState {
   notificationType: string | null
   /** Algum hook já chegou desta sessão (sem hooks, só há a reserva por inatividade). */
   hooked: boolean
+  /** Pergunta esperando resposta no quadro da entrevista. */
+  ask: PendingAsk | null
+  /** Última resposta do Claude (só conversas do quadro). */
+  message: string | null
+  /** Respostas dadas no quadro nesta execução. */
+  answers: BoardAnswer[]
 }
 
 export interface PromptHistoryEntry {
@@ -535,6 +546,8 @@ export const IPC = {
   docsChanged: 'docs:changed',
   claudeStates: 'claude:states',
   claudeState: 'claude:state',
+  claudeBoard: 'claude:board',
+  claudeAnswer: 'claude:answer',
   notifyShow: 'notify:show',
   notifyClick: 'notify:click',
   promptHistory: 'prompt:history',
@@ -839,6 +852,10 @@ export interface CockpitApi {
   claude: {
     states(): Promise<ClaudeSessionState[]>
     onState(cb: (s: ClaudeSessionState) => void): () => void
+    /** Manda as perguntas desta conversa para o quadro (ou de volta para o terminal). */
+    board(sessionId: string, on: boolean): Promise<void>
+    /** `answers` por texto da pergunta; null = responder no terminal. */
+    answer(sessionId: string, askId: string, answers: Record<string, string> | null, log: BoardAnswer[]): Promise<boolean>
     limits(): Promise<ClaudeLimits>
     onLimits(cb: (l: ClaudeLimits) => void): () => void
   }

@@ -114,6 +114,8 @@ const api: CockpitApi = {
   claude: {
     states: () => ipcRenderer.invoke(IPC.claudeStates),
     onState: (cb) => subscribe<[ClaudeSessionState]>(IPC.claudeState, cb),
+    board: (id, on) => ipcRenderer.invoke(IPC.claudeBoard, id, on),
+    answer: (id, askId, answers, log) => ipcRenderer.invoke(IPC.claudeAnswer, id, askId, answers, log),
     limits: () => ipcRenderer.invoke(IPC.claudeLimits),
     onLimits: (cb) => subscribe<[ClaudeLimits]>(IPC.claudeLimitsChanged, cb)
   },

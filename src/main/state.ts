@@ -150,6 +150,7 @@ export function sanitizeSession(input: unknown): SavedSession | null {
             out.hadPrompt = Boolean(t.hadPrompt)
           }
           if (t.kind === 'claude' && isAgentName(t.agent)) out.agent = t.agent
+          if (out.sessionId && (t.board === 'project' || t.board === 'feature')) out.board = t.board
           return out
         })
     }

@@ -1,5 +1,6 @@
 import { withMention } from '@shared/agents'
 import { PLANNER_AGENT, type FeatureDetail, type Finding } from '@shared/sdd'
+import { FEATURE_SECTIONS } from '@shared/board'
 import { stripControl } from './prPrompt'
 
 /** Textos enviados ao Claude pelas telas Features, Segurança e Novo projeto. */
@@ -23,16 +24,34 @@ export function implementSpecPrompt(path: string): string {
   ].join('\n\n')
 }
 
-export const PLAN_FEATURE_PROMPT = 'Quero planejar uma feature nova neste projeto. Siga a skill planejar-feature e comece pelas perguntas.'
+/** Testado com o Claude Code 2.1.358: sem isto, as perguntas vêm como texto e o quadro não tem o que mostrar. */
+const boardRules = (part: string, total: number): string =>
+  [
+    'Eu respondo por um quadro no cockpit, não pelo terminal. Faça todas as perguntas com a ferramenta AskUserQuestion: até 4 por vez, cada uma com 2 a 4 opções, a recomendada primeiro e com "(Recomendada)" no fim do rótulo. Posso escrever outra resposta; quando não houver opções naturais, proponha palpites. Contradições e respostas vagas também viram pergunta.',
+    `Comece o texto de cada pergunta com o número da ${part} entre colchetes, como [2/${total}].`,
+    `Ao fim de cada ${part}, peça meu ok pela mesma ferramenta, numa pergunta só: cabeçalho "Aprovar fase", o resumo da ${part} dentro do texto da pergunta e as opções "Aprovar" e "Ajustar".`
+  ].join(' ')
+
+const FEATURE_BOARD = [
+  boardRules('seção', FEATURE_SECTIONS.length),
+  `As seções do quadro são: ${FEATURE_SECTIONS.map((s, i) => `${i + 1}. ${s.label}`).join('; ')}. Seção que não se aplica: diga isso no resumo e peça o ok dela junto com a próxima.`,
+  'Aprovar uma seção não aprova a spec: a aprovação é minha, na tela Features. Não altere aprovado_em nem aprovacao_hash.'
+].join('\n\n')
+
+export const PLAN_FEATURE_PROMPT = `Quero planejar uma feature nova neste projeto. Siga a skill planejar-feature e comece pelas perguntas.\n\n${FEATURE_BOARD}`
+
+export const RESUME_FEATURE_PROMPT = `Continue o planejamento da feature de onde paramos, sem repetir o que já respondi.\n\n${FEATURE_BOARD}`
+
+const PROJECT_BOARD = boardRules('fase', 6)
 
 /** A skill só grava o rascunho quando a entrevista para; a ficha do cockpit precisa dele a cada fase. */
 const DRAFT_EACH_PHASE =
   'O cockpit mostra o andamento pelo rascunho-planejamento.md no vault. A cada fase que eu aprovar, crie ou atualize esse arquivo no formato da skill planejar-projeto, com as respostas da fase e fase_concluida, antes de seguir para a próxima. Meu ok na fase já é a confirmação para gravar o rascunho; não pergunte de novo. Se não conseguir gravar, me avise.'
 
 export const newProjectPrompt = (name: string): string =>
-  `Vamos começar o projeto novo "${name}" do zero, nesta pasta vazia. Siga a skill iniciar-projeto, começando pela entrevista por fases.\n\n${DRAFT_EACH_PHASE}`
+  `Vamos começar o projeto novo "${name}" do zero, nesta pasta vazia. Siga a skill iniciar-projeto, começando pela entrevista por fases.\n\n${PROJECT_BOARD}\n\n${DRAFT_EACH_PHASE}`
 
-export const RESUME_PROJECT_PROMPT = `Retome a entrevista deste projeto novo a partir do rascunho-planejamento.md, seguindo a skill iniciar-projeto.\n\n${DRAFT_EACH_PHASE}`
+export const RESUME_PROJECT_PROMPT = `Retome a entrevista deste projeto novo a partir do rascunho-planejamento.md, seguindo a skill iniciar-projeto.\n\n${PROJECT_BOARD}\n\n${DRAFT_EACH_PHASE}`
 
 export const SAVE_DRAFT_PROMPT =
   'Vamos parar por aqui. Salve ou atualize o rascunho-planejamento.md do projeto no vault com o que já respondi; esta mensagem é a confirmação para gravar.'

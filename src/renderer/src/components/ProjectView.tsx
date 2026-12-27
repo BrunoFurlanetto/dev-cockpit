@@ -8,6 +8,7 @@ import {
   type ProjectCommand,
   type ProjectInfo,
   type SavedTerminal,
+  type BoardKind,
   type SessionKind,
   type VaultChange,
   type VaultIndex,
@@ -22,10 +23,12 @@ import {
 import { agentMention } from '@shared/agents'
 import type { ProjectAlerts } from '@shared/sdd'
 import { PLANNER_AGENT } from '@shared/sdd'
-import { adjustSpecPrompt, fixFindingPrompt, newProjectPrompt, PLAN_FEATURE_PROMPT, RESUME_PROJECT_PROMPT, SAVE_DRAFT_PROMPT } from '../sddPrompts'
+import { adjustSpecPrompt, fixFindingPrompt, newProjectPrompt, PLAN_FEATURE_PROMPT, RESUME_FEATURE_PROMPT, RESUME_PROJECT_PROMPT, SAVE_DRAFT_PROMPT } from '../sddPrompts'
 import { FeaturesView } from './FeaturesView'
 import { SecurityView } from './SecurityView'
 import { NewProjectView } from './NewProjectView'
+import { PlanFeatureView } from './PlanFeatureView'
+import type { BoardProps } from './InterviewBoard'
 import { ChevronIcon, CloseIcon, DraftIcon, FeaturesIcon, ShieldIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon, PrIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
@@ -42,12 +45,14 @@ import { promptRoute } from '../promptRoute'
 import { chatSessionKey } from '../chatSession'
 import type { ProjectRequest } from '../requests'
 
-type ViewMode = 'workspace' | 'review' | 'prs' | 'features' | 'security' | 'project'
+type ViewMode = 'workspace' | 'review' | 'prs' | 'features' | 'security' | 'project' | 'planning'
 
 /** Marca de direção esquerda→direita (para textos cortados com direction: rtl). */
 const LRM = String.fromCharCode(0x200e)
 
-const isSddView = (v: ViewMode): boolean => v === 'features' || v === 'security' || v === 'project'
+/** Entrevistas: o quadro ocupa a tela e o terminal só aparece se você pedir. */
+const isBoardView = (v: ViewMode): boolean => v === 'project' || v === 'planning'
+const isSddView = (v: ViewMode): boolean => v === 'features' || v === 'security' || isBoardView(v)
 
 interface Session {
   key: number
@@ -78,6 +83,8 @@ interface Session {
   obsidian?: 'checking' | 'waiting'
   /** Agente da sessão inteira (`--agent`). */
   agent?: string
+  /** Entrevista respondida no quadro. */
+  board?: BoardKind
   /** Muda para devolver o foco ao terminal. */
   focusNonce?: number
 }
@@ -178,6 +185,9 @@ export function ProjectView(props: Props): React.JSX.Element {
   } = props
   const [viewMode, setViewMode] = useState<ViewMode>('workspace')
   const sddMode = isSddView(viewMode)
+  /** Terminal aberto ao lado do quadro da entrevista. */
+  const [boardTerminal, setBoardTerminal] = useState(false)
+  const chatHidden = isBoardView(viewMode) && !boardTerminal
   /** Terminal ou comando novo não aparece ao lado das telas SDD: volta à área de trabalho. */
   const leaveChat = useCallback(() => setViewMode((m) => (isSddView(m) ? 'workspace' : m)), [])
   /** Topo da coluna do terminal nas telas SDD (detalhe do achado, notas da spec). */
@@ -208,7 +218,8 @@ export function ProjectView(props: Props): React.JSX.Element {
       continueConversation: false,
       claudeSessionId: t.kind === 'claude' ? t.sessionId : undefined,
       hadPrompt: t.kind === 'claude' ? Boolean(t.hadPrompt) : undefined,
-      agent: t.kind === 'claude' ? t.agent : undefined
+      agent: t.kind === 'claude' ? t.agent : undefined,
+      board: t.kind === 'claude' ? t.board : undefined
     }))
   )
   const [current, setCurrent] = useState<number | null>(() => {
@@ -251,7 +262,7 @@ export function ProjectView(props: Props): React.JSX.Element {
   )
 
   const addSession = useCallback(
-    (kind: SessionKind, pendingPrompt?: string, reviewArm?: 'armed', agent?: string) => {
+    (kind: SessionKind, pendingPrompt?: string, reviewArm?: 'armed', agent?: string, board?: BoardKind) => {
       const key = nextKey.current++
       if (kind !== 'claude') {
         agent = undefined
@@ -262,7 +273,7 @@ export function ProjectView(props: Props): React.JSX.Element {
       const obsidian = kind === 'claude' ? ('checking' as const) : undefined
       setSessions((s) => [
         ...s,
-        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt, reviewArm, obsidian, agent }
+        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt, reviewArm, obsidian, agent, board }
       ])
       setCurrent(key)
       if (obsidian) gateObsidian(key)
@@ -333,10 +344,12 @@ export function ProjectView(props: Props): React.JSX.Element {
         })
       }
       if (st?.ready || s.kind === 'shell') send()
+      // Com o terminal escondido, colar às cegas poderia responder a um aviso (confiar na pasta) sem você ver.
+      else if (s.board && chatHidden) continue
       else timers.push(setTimeout(send, READY_FALLBACK_MS))
     }
     return () => timers.forEach(clearTimeout)
-  }, [sessions, claudeStates])
+  }, [sessions, claudeStates, chatHidden])
 
   // "Abrir revisão no final": armado → trabalhando → terminou = abre a revisão.
   useEffect(() => {
@@ -428,13 +441,72 @@ export function ProjectView(props: Props): React.JSX.Element {
     else addSession('claude', text)
   }
 
+  // ---------- Quadro da entrevista ----------
+
+  const boardKind: BoardKind = viewMode === 'planning' ? 'feature' : 'project'
+  const boardChats = sessions.filter((s) => s.kind === 'claude' && s.board === boardKind && s.claudeSessionId)
+  const boardSession = boardChats.filter((s) => !s.exited).at(-1) ?? boardChats.at(-1)
+
+  // Perguntas vão para o quadro, menos enquanto você responde pelo terminal ao lado dele.
+  const boardIds = sessions.flatMap((s) => (s.board && s.claudeSessionId ? [s.claudeSessionId] : [])).join(' ')
+  const boardAsks = !(isBoardView(viewMode) && boardTerminal)
+  useEffect(() => {
+    for (const id of boardIds.split(' ')) if (id) void window.cockpit.claude.board(id, boardAsks)
+  }, [boardIds, boardAsks])
+
+  const startPrompt = boardKind === 'feature' ? PLAN_FEATURE_PROMPT : newProjectPrompt(project.name)
+  const resumePrompt = boardKind === 'feature' ? RESUME_FEATURE_PROMPT : RESUME_PROJECT_PROMPT
+  /** Reabre a conversa desta aba e pede para seguir de onde parou. */
+  const continueBoard = (): void => {
+    const s = boardSession
+    if (!s) return
+    const talked = Boolean(s.hadPrompt)
+    // Chave nova: o terminal antigo desta aba já terminou.
+    const key = nextKey.current++
+    setSessions((list) =>
+      list.map((x) =>
+        x.key === s.key
+          ? { ...x, key, ptyId: undefined, pending: false, exited: false, resume: talked, claudeSessionId: talked ? x.claudeSessionId : crypto.randomUUID(), pendingPrompt: talked ? resumePrompt : startPrompt, obsidian: 'checking' as const }
+          : x
+      )
+    )
+    setCurrent(key)
+    gateObsidian(key)
+  }
+  const boardProps: BoardProps = {
+    chat: boardSession?.claudeSessionId
+      ? { sessionId: boardSession.claudeSessionId, pending: boardSession.pending, exited: boardSession.exited, obsidian: Boolean(boardSession.obsidian), state: claudeStates[boardSession.claudeSessionId] }
+      : null,
+    terminal: boardTerminal,
+    onTerminal: (show) => {
+      if (show && boardSession) setCurrent(boardSession.key)
+      setBoardTerminal(show)
+    },
+    onReply: (text) => boardSession?.ptyId && pasteAndSubmit(boardSession.ptyId, text),
+    onContinue: continueBoard
+  }
+  /** Com pergunta aberta, o pedido vai como resposta dela: texto colado ficaria na fila. */
+  const saveDraft = (): void => {
+    const s = boardSession
+    const ask = s?.claudeSessionId ? claudeStates[s.claudeSessionId]?.ask : null
+    if (s?.claudeSessionId && ask) void window.cockpit.claude.answer(s.claudeSessionId, ask.id, Object.fromEntries(ask.questions.map((q) => [q.question, SAVE_DRAFT_PROMPT])), [])
+    else if (s?.ptyId && !s.exited) pasteAndSubmit(s.ptyId, SAVE_DRAFT_PROMPT)
+  }
+  const openBoard = (kind: BoardKind): void => {
+    setBoardTerminal(false)
+    setViewMode(kind === 'feature' ? 'planning' : 'project')
+  }
+
   const openNote = (path: string): void => {
     setViewMode('workspace')
     setLayout({ rightHidden: false, vaultCollapsed: false, vaultMode: 'vault' })
     setVaultRequest({ path, nonce: Date.now() })
   }
 
-  const planFeature = (): void => addSession('claude', PLAN_FEATURE_PROMPT, undefined, agents.some((a) => a.name === PLANNER_AGENT) ? PLANNER_AGENT : undefined)
+  const planFeature = (): void => {
+    openBoard('feature')
+    addSession('claude', PLAN_FEATURE_PROMPT, undefined, agents.some((a) => a.name === PLANNER_AGENT) ? PLANNER_AGENT : undefined, 'feature')
+  }
 
   const implementSpec = (path: string): void => {
     void window.cockpit.vault.note(path).then((note) => note && onImplement(note, 'vault'))
@@ -707,7 +779,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     sessionsCb.current(
       alive.map((s) =>
         s.kind === 'claude' && s.claudeSessionId
-          ? { kind: 'claude' as const, sessionId: s.claudeSessionId, hadPrompt: Boolean(s.hadPrompt), ...(s.agent ? { agent: s.agent } : {}) }
+          ? { kind: 'claude' as const, sessionId: s.claudeSessionId, hadPrompt: Boolean(s.hadPrompt), ...(s.agent ? { agent: s.agent } : {}), ...(s.board ? { board: s.board } : {}) }
           : { kind: s.kind as SavedTerminal['kind'] }
       ),
       Math.max(0, idx)
@@ -795,6 +867,7 @@ export function ProjectView(props: Props): React.JSX.Element {
       : { flex: '1 1 0' }
 
   const currentSession = sessions.find((s) => s.key === shownKey)
+  const currentAsk = currentSession?.claudeSessionId ? claudeStates[currentSession.claudeSessionId]?.ask : null
 
   // ---------- Painel de baixo: Docker / To-do ----------
 
@@ -840,8 +913,8 @@ export function ProjectView(props: Props): React.JSX.Element {
     else if (request.type === 'shell') addSession('shell')
     else if (request.type === 'view') setViewMode(request.view)
     else if (request.type === 'newProject') {
-      setViewMode('project')
-      addSession('claude', newProjectPrompt(project.name))
+      openBoard('project')
+      addSession('claude', newProjectPrompt(project.name), undefined, undefined, 'project')
     }
     else if (request.type === 'togglePanels') setLayout({ rightHidden: !layout.rightHidden })
     else if (request.type === 'note') {
@@ -868,6 +941,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     } else if (request.type === 'focusSession') {
       const s = sessions.find((x) => x.claudeSessionId === request.sessionId)
       if (s) setCurrent(s.key)
+      if (s?.board) openBoard(s.board)
     }
   }, [request, commands, runCommand, addSession, newClaude, setLayout, layout.rightHidden])
 
@@ -921,7 +995,7 @@ export function ProjectView(props: Props): React.JSX.Element {
           <PrIcon />
           {prCount ? <span className="side-badge">{prCount > 99 ? '99+' : prCount}</span> : null}
         </button>
-        <button className={`side-btn git-btn ${viewMode === 'features' ? 'active' : ''}`} aria-label="Features" title="Features" onClick={toggleView('features')}>
+        <button className={`side-btn git-btn ${viewMode === 'features' || viewMode === 'planning' ? 'active' : ''}`} aria-label="Features" title="Features" onClick={toggleView('features')}>
           <FeaturesIcon />
           {alerts?.waiting ? <span className="side-badge warn">{alerts.waiting}</span> : null}
         </button>
@@ -929,7 +1003,7 @@ export function ProjectView(props: Props): React.JSX.Element {
           <ShieldIcon />
           {alerts && alerts.critical + alerts.secrets > 0 ? <span className="side-badge crit">{alerts.critical + alerts.secrets}</span> : null}
         </button>
-        {(alerts?.draft || viewMode === 'project') && (
+        {(alerts?.draft || viewMode === 'project' || sessions.some((s) => s.board === 'project')) && (
           <button className={`side-btn ${viewMode === 'project' ? 'active' : ''}`} aria-label="Ficha do projeto novo" title="Ficha do projeto novo" onClick={toggleView('project')}>
             <DraftIcon />
           </button>
@@ -963,6 +1037,7 @@ export function ProjectView(props: Props): React.JSX.Element {
           vaultChange={vaultChange}
           slot={slot}
           onPlan={planFeature}
+          onBoard={sessions.some((s) => s.board === 'feature' && !s.exited) ? () => openBoard('feature') : undefined}
           onAdjust={(spec, text) => sendAdjust(adjustSpecPrompt(spec, text))}
           onImplement={implementSpec}
           onNote={openNote}
@@ -973,10 +1048,11 @@ export function ProjectView(props: Props): React.JSX.Element {
         <SecurityView project={project} visible={active} vaultChange={vaultChange} slot={slot} onFix={(f) => sendAdjust(fixFindingPrompt(f))} onNote={openNote} onChanged={onAlertsChanged} />
       )}
       {viewMode === 'project' && (
-        <NewProjectView project={project} visible={active} vaultChange={vaultChange} onResume={() => sendAdjust(RESUME_PROJECT_PROMPT)} onSave={() => sendAdjust(SAVE_DRAFT_PROMPT)} onNote={openNote} />
+        <NewProjectView project={project} visible={active} vaultChange={vaultChange} {...boardProps} onResume={(draft) => addSession('claude', draft ? resumePrompt : startPrompt, undefined, undefined, 'project')} onSave={saveDraft} onNote={openNote} />
       )}
+      {viewMode === 'planning' && <PlanFeatureView project={project} {...boardProps} onPlan={planFeature} onBack={() => setViewMode('features')} />}
       {/* Fica montada (escondida) durante a revisão e os PRs para manter os terminais vivos. */}
-      <div className={`workspace ${sddMode ? 'beside' : ''} ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode !== 'workspace' && !sddMode}>
+      <div className={`workspace ${sddMode ? 'beside' : ''} ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode !== 'workspace' && (!sddMode || chatHidden)}>
         {sddMode && <div className="side-slot" ref={setSlot} />}
         <section className="panel terminal-panel">
           <div className="panel-header">
@@ -1136,6 +1212,19 @@ export function ProjectView(props: Props): React.JSX.Element {
             />
           )}
 
+          {currentSession?.board && !currentSession.exited && !isBoardView(viewMode) && (
+            <div className="board-notice" role="status">
+              <span>{currentAsk ? 'O Claude fez uma pergunta no quadro da entrevista.' : 'Esta conversa é respondida no quadro da entrevista.'}</span>
+              <button className="btn btn-primary" onClick={() => openBoard(currentSession.board!)}>
+                {currentAsk ? 'Responder no quadro' : 'Abrir quadro'}
+              </button>
+              {currentAsk && (
+                <button className="btn" onClick={() => void window.cockpit.claude.answer(currentSession.claudeSessionId!, currentAsk.id, null, [])}>
+                  Responder aqui
+                </button>
+              )}
+            </div>
+          )}
           <div className="terminal-stack">
             {sessions.map((s) =>
               s.pending ? (

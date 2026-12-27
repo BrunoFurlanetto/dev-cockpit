@@ -11,6 +11,8 @@ interface Props {
   /** Coluna da direita (junto do terminal) onde entram os links do vault. */
   slot: HTMLElement | null
   onPlan: () => void
+  /** Volta ao quadro do planejamento em andamento, se houver. */
+  onBoard?: () => void
   onAdjust: (spec: FeatureDetail, request: string) => void
   onImplement: (path: string) => void
   onNote: (path: string) => void
@@ -30,7 +32,7 @@ const STEP_HINT = { done: 'concluída', current: 'etapa atual', waiting: 'espera
 const stageTime = (at: string): string => new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export function FeaturesView(props: Props): React.JSX.Element {
-  const { project, visible, vaultChange, slot, onPlan, onAdjust, onImplement, onNote, onOpenSettings } = props
+  const { project, visible, vaultChange, slot, onPlan, onBoard, onAdjust, onImplement, onNote, onOpenSettings } = props
   const [data, setData] = useState<FeatureList | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [detail, setDetail] = useState<FeatureDetail | null>(null)
@@ -91,6 +93,11 @@ export function FeaturesView(props: Props): React.JSX.Element {
       <aside className="sdd-list" aria-label="Features">
         <div className="sdd-list-head">
           <span className="label">Features</span>
+          {onBoard && (
+            <button className="link-btn" onClick={onBoard}>
+              abrir planejamento
+            </button>
+          )}
           <button className="link-btn" onClick={onPlan} title="Abre uma sessão com a Marina para planejar uma feature">
             + planejar
           </button>

@@ -35,6 +35,7 @@ import {
 } from './vault'
 import { closeProjectDocs, openProjectDocs, readDoc, searchDocs } from './projectDocs'
 import {
+  answerAsk,
   claudeArgs,
   getSessionStates,
   isSessionId,
@@ -42,6 +43,7 @@ import {
   sessionExited,
   sessionInput,
   sessionOutput,
+  setBoard,
   startClaudeHooks,
   graphArgs,
   onModelSeen,
@@ -519,6 +521,10 @@ function registerIpc(): void {
 
   // Claude: estado das sessões, notificações e histórico de prompts.
   ipcMain.handle(IPC.claudeStates, () => getSessionStates())
+  ipcMain.handle(IPC.claudeBoard, (_e, id: unknown, on: unknown) => {
+    if (isSessionId(id)) setBoard(id, on === true)
+  })
+  ipcMain.handle(IPC.claudeAnswer, (_e, id: unknown, askId: unknown, answers: unknown, log: unknown) => isSessionId(id) && answerAsk(id, str(askId), answers, log))
   ipcMain.handle(IPC.claudeLimits, () => getLimits())
 
   // Specs, segurança e rascunho: o renderer manda o id; pastas e scripts são resolvidos aqui.

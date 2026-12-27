@@ -45,8 +45,14 @@ import {
   startClaudeHooks,
   graphArgs,
   onModelSeen,
+  getLimits,
+  onLimitsChanged,
   stopClaudeHooks
 } from './claudeHooks'
+import { approveSpec, featureDetail, featureList, linkProject, projectAlerts, projectDraft, specByPath } from './features'
+import { markSecret, scanHistory, securityView, testProtection, watchStatuses } from './security'
+import { validateRepoName } from '@shared/repoName'
+import type { ActionResult } from '@shared/sdd'
 import { codegraphAvailable, ensureIndex, graphStatus, initCodegraph, reindex } from './codegraph'
 import { applyAgents, applyModels, listAgents, scanAgents, scanModels, undoAgents } from './agentTools'
 import { isAgentName } from '@shared/agents'
@@ -316,6 +322,21 @@ function registerIpc(): void {
     })
   })
 
+  ipcMain.handle(IPC.projectsCreateLocal, async (_e, raw: unknown): Promise<ActionResult> => {
+    const name = typeof raw === 'string' ? raw : ''
+    const invalid = validateRepoName(name)
+    if (invalid) return { ok: false, canceled: false, message: invalid.replace('do repositório', 'do projeto') }
+    const dir = resolveProjectPath(getConfig().projectsDir, name)
+    if (!dir) return { ok: false, canceled: false, message: 'Nome inválido.' }
+    try {
+      await fs.mkdir(dir)
+      return { ok: true, message: name }
+    } catch (err) {
+      const exists = (err as NodeJS.ErrnoException).code === 'EEXIST'
+      return { ok: false, canceled: false, message: exists ? 'Já existe uma pasta com esse nome.' : 'Não foi possível criar a pasta.' }
+    }
+  })
+
   ipcMain.handle(IPC.ptyCreate, async (e, opts: PtyCreateOptions): Promise<PtyCreated> => {
     const cfg = getConfig()
     const cwd = resolveProjectPath(cfg.projectsDir, String(opts?.projectId ?? ''))
@@ -497,6 +518,33 @@ function registerIpc(): void {
 
   // Claude: estado das sessões, notificações e histórico de prompts.
   ipcMain.handle(IPC.claudeStates, () => getSessionStates())
+  ipcMain.handle(IPC.claudeLimits, () => getLimits())
+
+  // Specs, segurança e rascunho: o renderer manda o id; pastas e scripts são resolvidos aqui.
+  ipcMain.handle(IPC.projectsAlerts, async () => projectAlerts(await listProjects(getConfig().projectsDir)))
+  ipcMain.handle(IPC.sddLink, (_e, id: unknown, folder: unknown) => {
+    projectPath(id)
+    linkProject(pid(id), typeof folder === 'string' ? folder : null)
+  })
+  ipcMain.handle(IPC.sddFeatures, (_e, id: unknown) => featureList(pid(id), projectPath(id)))
+  ipcMain.handle(IPC.sddFeature, (_e, id: unknown, p: unknown) => featureDetail(pid(id), projectPath(id), str(p)))
+  ipcMain.handle(IPC.sddSpec, (_e, p: unknown) => specByPath(str(p)))
+  ipcMain.handle(IPC.sddDraft, (_e, id: unknown) => projectDraft(pid(id), projectPath(id)))
+  ipcMain.handle(IPC.sddApprove, (e, id: unknown, p: unknown, hash: unknown): Promise<ActionResult> | ActionResult => {
+    if (e.sender !== mainWindow?.webContents) return { ok: false, canceled: false, message: 'A aprovação só vale pela janela principal.' }
+    // Com o CDP ligado, qualquer processo local (um agente, por exemplo) controla esta janela e clicaria por você.
+    if (cdpAtStartup.enabled)
+      return {
+        ok: false,
+        canceled: false,
+        message: 'Aprovação bloqueada: o controle do navegador (CDP) está ligado e permitiria a um agente clicar por você. Desligue em Configurações e reinicie o cockpit.'
+      }
+    return approveSpec(pid(id), projectPath(id), str(p), str(hash))
+  })
+  ipcMain.handle(IPC.securityGet, (_e, id: unknown) => securityView(pid(id), projectPath(id)))
+  ipcMain.handle(IPC.securityTest, (_e, id: unknown) => testProtection(pid(id), projectPath(id)))
+  ipcMain.handle(IPC.securityScan, (_e, id: unknown) => scanHistory(pid(id), projectPath(id)))
+  ipcMain.handle(IPC.securityMark, (_e, id: unknown, finding: unknown, status: unknown) => markSecret(pid(id), str(finding), status))
   ipcMain.on(IPC.notifyShow, (_e, input: unknown) => {
     const n = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
     const notice = { title: str(n['title']), body: str(n['body']), tag: str(n['tag']), project: str(n['project']) }
@@ -687,6 +735,8 @@ if (!gotLock) {
     onModelSeen((model) => {
       if (noteModelSeen(model) && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.agentModelsChanged)
     })
+    onLimitsChanged((l) => sendMain(IPC.claudeLimitsChanged, l))
+    watchStatuses(() => sendMain(IPC.securityChanged))
     await startClaudeHooks((s) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.claudeState, s)
     }).catch(() => undefined)

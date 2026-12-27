@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DockerEngineStatus, ProjectInfo } from '@shared/ipc'
 import { formatDuration } from '../format'
+import { ClaudeLimit } from './ClaudeLimit'
 import { ClockIcon, CloseIcon, GearIcon, GridIcon, MaximizeIcon, MinimizeIcon, PromptIcon, SunIcon, WinCloseIcon } from './Icons'
 
 /** Id da aba fixa "Meu dia" (o @ a separa dos nomes de projeto). */
@@ -37,6 +38,11 @@ function useClock(): string {
 export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, showTabs, timer, engine, pomodoro, onPalette, waiting, paletteCombo }: Props): React.JSX.Element {
   const clock = useClock()
   const [maximized, setMaximized] = useState(false)
+  const tabs = useRef<HTMLElement>(null)
+  // Com a barra cheia, a aba ativa rola para dentro da vista.
+  useEffect(() => {
+    tabs.current?.querySelector('.tab.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [active, openProjects.length])
 
   useEffect(() => window.cockpit.window.onMaximizedChanged(setMaximized), [])
 
@@ -52,7 +58,7 @@ export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, 
       </div>
 
       {showTabs && (
-        <nav className="tabs" aria-label="Abas">
+        <nav ref={tabs} className="tabs" aria-label="Abas">
           <button className={`tab ${active === 'home' ? 'active' : ''}`} onClick={() => onSelect('home')}>
             <GridIcon />
             Projetos
@@ -96,6 +102,7 @@ export function TitleBar({ openProjects, active, onSelect, onClose, onSettings, 
             ENGINE
           </span>
         )}
+        {showTabs && <ClaudeLimit />}
         {onPalette && (
           <button className="palette-btn" onClick={onPalette} title="Paleta de comandos">
             comandos <span>{paletteCombo}</span>

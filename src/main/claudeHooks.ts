@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto'
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { ClaudeSessionState, ClaudeState } from '@shared/ipc'
+import { currentLimits, mergeLimits, NO_LIMITS, parseLimits, type ClaudeLimits } from '@shared/limits'
 import { mcpConfigPathFor } from './codegraph'
 import { psQuote } from './codegraphCore'
 
@@ -37,6 +39,10 @@ let server: Server | null = null
 let port = 0
 let token = ''
 let settingsPath = ''
+/** Igual ao anterior, mais a status line que informa o limite de uso. */
+let statusSettingsPath = ''
+let limits: ClaudeLimits = NO_LIMITS
+let onLimits: ((l: ClaudeLimits) => void) | null = null
 const sessions = new Map<string, Tracked>()
 let notify: ((s: ClaudeSessionState) => void) | null = null
 let idleTimer: NodeJS.Timeout | null = null
@@ -45,6 +51,19 @@ let onModel: ((modelId: string) => void) | null = null
 /** Modelo ativo visto numa sessão (SessionStart.model ou PostModelSwitch.to_model). */
 export function onModelSeen(cb: (modelId: string) => void): void {
   onModel = cb
+}
+
+export function onLimitsChanged(cb: (l: ClaudeLimits) => void): void {
+  onLimits = cb
+}
+
+export const getLimits = (): ClaudeLimits => currentLimits(limits, Date.now())
+
+function handleStatus(payload: Record<string, unknown>): void {
+  const next = mergeLimits(getLimits(), parseLimits(payload))
+  if (JSON.stringify(next) === JSON.stringify(limits)) return
+  limits = next
+  onLimits?.(getLimits())
 }
 
 export function isSessionId(v: unknown): v is string {
@@ -113,11 +132,13 @@ export async function startClaudeHooks(onChange: (s: ClaudeSessionState) => void
   if (server) return
   token = randomBytes(24).toString('hex')
   server = createServer((req, res) => {
+    const status = req.url === '/status'
     const done = (code: number): void => {
       res.writeHead(code, { 'Content-Type': 'application/json' })
-      res.end('{}')
+      // O que a status line responde aparece no terminal: nada.
+      res.end(status ? '' : '{}')
     }
-    if (req.method !== 'POST' || req.url !== '/hook' || req.headers['x-cockpit-token'] !== token) {
+    if (req.method !== 'POST' || (req.url !== '/hook' && !status) || req.headers['x-cockpit-token'] !== token) {
       req.resume()
       return done(403)
     }
@@ -134,7 +155,7 @@ export async function startClaudeHooks(onChange: (s: ClaudeSessionState) => void
     req.on('end', () => {
       try {
         const payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
-        if (payload && typeof payload === 'object') handleHook(payload)
+        if (payload && typeof payload === 'object') (status ? handleStatus : handleHook)(payload)
       } catch {
         /* corpo inválido: ignora */
       }
@@ -151,14 +172,21 @@ export async function startClaudeHooks(onChange: (s: ClaudeSessionState) => void
   })
   settingsPath = join(app.getPath('userData'), 'cockpit-claude-hooks.json')
   await fs.writeFile(settingsPath, JSON.stringify(hookSettings(), null, 2), 'utf8')
+  const statusPath = join(app.getPath('userData'), 'cockpit-claude-status.json')
+  const statusLine = { type: 'command', command: postCommand('/status') }
+  await fs.writeFile(statusPath, JSON.stringify({ ...hookSettings(), statusLine }, null, 2), 'utf8')
+  statusSettingsPath = statusPath
 
   idleTimer ??= setInterval(checkIdle, 1_000)
 }
 
+// "@-" entre aspas: funciona em cmd, PowerShell e bash.
+const postCommand = (route: string): string =>
+  `curl -s -m 3 -X POST -H "Content-Type: application/json" -H "X-Cockpit-Token: ${token}" --data-binary "@-" http://127.0.0.1:${port}${route}`
+
 /** Settings carregados com `claude --settings`: um hook curl por evento. */
 function hookSettings(): object {
-  // "@-" entre aspas: funciona em cmd, PowerShell e bash.
-  const command = `curl -s -m 3 -X POST -H "Content-Type: application/json" -H "X-Cockpit-Token: ${token}" --data-binary "@-" http://127.0.0.1:${port}/hook`
+  const command = postCommand('/hook')
   const entry = [{ hooks: [{ type: 'command', command, timeout: 5 }] }]
   return {
     hooks: {
@@ -178,9 +206,31 @@ export function stopClaudeHooks(): void {
   server = null
 }
 
+/**
+ * `--settings` tem prioridade sobre a status line do usuário e do projeto.
+ * Quem já usa uma fica com ela (e sem o limite na barra do cockpit).
+ */
+function hasOwnStatusLine(cwd: string): boolean {
+  const files = [join(homedir(), '.claude', 'settings.json'), join(cwd, '.claude', 'settings.json'), join(cwd, '.claude', 'settings.local.json')]
+  return files.some((f) => {
+    let text: string
+    try {
+      text = readFileSync(f, 'utf8')
+    } catch {
+      return false
+    }
+    try {
+      return Boolean((JSON.parse(text) as Record<string, unknown> | null)?.['statusLine'])
+    } catch {
+      return text.includes('"statusLine"')
+    }
+  })
+}
+
 /** Trecho a acrescentar ao comando do Claude. */
 export function claudeArgs(sessionId: string, resume: boolean, cwd: string): string {
-  const settings = settingsPath ? ` --settings ${psQuote(settingsPath)}` : ''
+  const file = statusSettingsPath && !hasOwnStatusLine(cwd) ? statusSettingsPath : settingsPath
+  const settings = file ? ` --settings ${psQuote(file)}` : ''
   return `${resume ? ` --resume ${sessionId}` : ` --session-id ${sessionId}`}${settings}${graphArgs(cwd)}`
 }
 

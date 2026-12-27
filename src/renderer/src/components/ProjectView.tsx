@@ -20,7 +20,13 @@ import {
   type AgentInfo
 } from '@shared/ipc'
 import { agentMention } from '@shared/agents'
-import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon, PrIcon } from './Icons'
+import type { ProjectAlerts } from '@shared/sdd'
+import { PLANNER_AGENT } from '@shared/sdd'
+import { adjustSpecPrompt, fixFindingPrompt, newProjectPrompt, PLAN_FEATURE_PROMPT, RESUME_PROJECT_PROMPT, SAVE_DRAFT_PROMPT } from '../sddPrompts'
+import { FeaturesView } from './FeaturesView'
+import { SecurityView } from './SecurityView'
+import { NewProjectView } from './NewProjectView'
+import { ChevronIcon, CloseIcon, DraftIcon, FeaturesIcon, ShieldIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon, PrIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
 import { CommandStrip, type CommandState } from './CommandStrip'
@@ -34,6 +40,8 @@ import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
 import { Toast } from './Toast'
 import { promptRoute } from '../promptRoute'
 import type { ProjectRequest } from '../requests'
+
+type ViewMode = 'workspace' | 'review' | 'prs' | 'features' | 'security' | 'project'
 
 /** Marca de direção esquerda→direita (para textos cortados com direction: rtl). */
 const LRM = String.fromCharCode(0x200e)
@@ -105,6 +113,9 @@ interface Props {
   /** Sessões do Claude desta aba de projeto (para o modal de prompt e os avisos). */
   onClaudeTabs: (tabs: ClaudeTab[]) => void
   onImplement: (note: VaultNote, origin: VaultMode) => void
+  /** O que espera por você neste projeto (selos da barra lateral). */
+  alerts?: ProjectAlerts
+  onAlertsChanged: () => void
   /** Comentários de PR marcados para o Claude (abre o modal de prompt). */
   onSendPr: (pr: PullRequestDetail, items: PrSendItem[]) => void
   /** Branch e nº de arquivos alterados (rodapé). */
@@ -154,13 +165,19 @@ export function ProjectView(props: Props): React.JSX.Element {
     claudeStates,
     onClaudeTabs,
     onImplement,
+    alerts,
+    onAlertsChanged,
     onSendPr,
     onGitChange,
     shortcuts,
     terminalFont,
     finalizeMessage
   } = props
-  const [viewMode, setViewMode] = useState<'workspace' | 'review' | 'prs'>('workspace')
+  const [viewMode, setViewMode] = useState<ViewMode>('workspace')
+  const sddMode = viewMode === 'features' || viewMode === 'security' || viewMode === 'project'
+  /** Topo da coluna do terminal nas telas SDD (detalhe do achado, notas da spec). */
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
+  const toggleView = (v: ViewMode) => (): void => setViewMode((m) => (m === v ? 'workspace' : v))
   // Badge de PRs: uma consulta leve da lista ao abrir o projeto; depois segue o painel.
   const [prCount, setPrCount] = useState<number | null>(null)
   useEffect(() => {
@@ -399,6 +416,18 @@ export function ProjectView(props: Props): React.JSX.Element {
     if (route === 'paste' && s?.ptyId) pasteAndSubmit(s.ptyId, text)
     else if (route === 'queue' && s) queuePrompt(s.key, text)
     else addSession('claude', text)
+  }
+
+  const openNote = (path: string): void => {
+    setViewMode('workspace')
+    setLayout({ rightHidden: false, vaultCollapsed: false, vaultMode: 'vault' })
+    setVaultRequest({ path, nonce: Date.now() })
+  }
+
+  const planFeature = (): void => addSession('claude', PLAN_FEATURE_PROMPT, undefined, agents.some((a) => a.name === PLANNER_AGENT) ? PLANNER_AGENT : undefined)
+
+  const implementSpec = (path: string): void => {
+    void window.cockpit.vault.note(path).then((note) => note && onImplement(note, 'vault'))
   }
 
   // Informa ao App as abas do Claude deste projeto.
@@ -798,6 +827,11 @@ export function ProjectView(props: Props): React.JSX.Element {
     else if (request.type === 'finalize') startFinalize(current)
     else if (request.type === 'shellCommand') addSession('shell', request.text)
     else if (request.type === 'shell') addSession('shell')
+    else if (request.type === 'view') setViewMode(request.view)
+    else if (request.type === 'newProject') {
+      setViewMode('project')
+      addSession('claude', newProjectPrompt(project.name))
+    }
     else if (request.type === 'togglePanels') setLayout({ rightHidden: !layout.rightHidden })
     else if (request.type === 'note') {
       setLayout({ rightHidden: false, vaultCollapsed: false })
@@ -876,6 +910,19 @@ export function ProjectView(props: Props): React.JSX.Element {
           <PrIcon />
           {prCount ? <span className="side-badge">{prCount > 99 ? '99+' : prCount}</span> : null}
         </button>
+        <button className={`side-btn git-btn ${viewMode === 'features' ? 'active' : ''}`} aria-label="Features" title="Features" onClick={toggleView('features')}>
+          <FeaturesIcon />
+          {alerts?.waiting ? <span className="side-badge warn">{alerts.waiting}</span> : null}
+        </button>
+        <button className={`side-btn git-btn ${viewMode === 'security' ? 'active' : ''}`} aria-label="Segurança" title="Segurança" onClick={toggleView('security')}>
+          <ShieldIcon />
+          {alerts && alerts.critical + alerts.secrets > 0 ? <span className="side-badge crit">{alerts.critical + alerts.secrets}</span> : null}
+        </button>
+        {(alerts?.draft || viewMode === 'project') && (
+          <button className={`side-btn ${viewMode === 'project' ? 'active' : ''}`} aria-label="Ficha do projeto novo" title="Ficha do projeto novo" onClick={toggleView('project')}>
+            <DraftIcon />
+          </button>
+        )}
       </aside>
 
       {viewMode === 'review' && (
@@ -898,8 +945,28 @@ export function ProjectView(props: Props): React.JSX.Element {
           onSendToClaude={(pr, items) => onSendPr(pr, items)}
         />
       )}
+      {viewMode === 'features' && (
+        <FeaturesView
+          project={project}
+          visible={active}
+          vaultChange={vaultChange}
+          slot={slot}
+          onPlan={planFeature}
+          onAdjust={(spec, text) => sendAdjust(adjustSpecPrompt(spec, text))}
+          onImplement={implementSpec}
+          onNote={openNote}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
+      {viewMode === 'security' && (
+        <SecurityView project={project} visible={active} vaultChange={vaultChange} slot={slot} onFix={(f) => sendAdjust(fixFindingPrompt(f))} onNote={openNote} onChanged={onAlertsChanged} />
+      )}
+      {viewMode === 'project' && (
+        <NewProjectView project={project} visible={active} vaultChange={vaultChange} onResume={() => sendAdjust(RESUME_PROJECT_PROMPT)} onSave={() => sendAdjust(SAVE_DRAFT_PROMPT)} onNote={openNote} />
+      )}
       {/* Fica montada (escondida) durante a revisão e os PRs para manter os terminais vivos. */}
-      <div className={`workspace ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode !== 'workspace'}>
+      <div className={`workspace ${sddMode ? 'beside' : ''} ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode !== 'workspace' && !sddMode}>
+        {sddMode && <div className="side-slot" ref={setSlot} />}
         <section className="panel terminal-panel">
           <div className="panel-header">
             <span className="label">Terminal</span>

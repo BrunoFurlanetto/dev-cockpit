@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ProjectAlerts } from '@shared/sdd'
 import type { DockerSummary, ProjectInfo, TimeMap, VaultSummary } from '@shared/ipc'
 import { formatDuration, normalize, relativeTime } from '../format'
 import { PinIcon, SearchIcon } from './Icons'
@@ -13,19 +14,23 @@ interface Props {
   docker: DockerSummary | null
   vault: VaultSummary | null
   active: boolean
+  alerts: Record<string, ProjectAlerts>
   onOpen: (p: ProjectInfo) => void
+  /** Abre o projeto já na tela do aviso. */
+  onOpenView: (p: ProjectInfo, view: 'features' | 'security' | 'project') => void
   onTogglePin: (p: ProjectInfo) => void
   onSettings: () => void
   onRefresh: () => void
   onClone: () => void
   onCreateRepo: () => void
+  onNewProject: () => void
 }
 
 const RECENT_DAYS = 14
 const WEEK_COLORS = ['var(--accent)', '#8B9CFF', '#F5B547']
 const OTHERS_COLOR = '#4A5A6A'
 
-type Filter = { type: 'all' } | { type: 'recent' } | { type: 'docker' } | { type: 'vault' } | { type: 'tag'; tag: string }
+type Filter = { type: 'all' } | { type: 'alerts' } | { type: 'git' } | { type: 'recent' } | { type: 'docker' } | { type: 'vault' } | { type: 'tag'; tag: string }
 
 function WeekSummary({ week }: { week: TimeMap }): React.JSX.Element {
   const entries = Object.entries(week)
@@ -80,11 +85,37 @@ interface CardProps {
   /** null = projeto sem Docker; true/false = algum container rodando. */
   dockerRunning: boolean | null
   vaultNotes: number
+  alerts?: ProjectAlerts
   onOpen: () => void
+  onOpenView: (view: 'features' | 'security' | 'project') => void
   onTogglePin: () => void
 }
 
-function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunning, vaultNotes, onOpen, onTogglePin }: CardProps): React.JSX.Element {
+function AlertTags({ a, onOpenView }: { a: ProjectAlerts; onOpenView: CardProps['onOpenView'] }): React.JSX.Element {
+  const tag = (view: 'features' | 'security' | 'project', tone: string, text: string): React.JSX.Element => (
+    <button
+      key={text}
+      className={`tag alert-tag ${tone}`}
+      onClick={(e) => {
+        e.stopPropagation()
+        onOpenView(view)
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {text}
+    </button>
+  )
+  return (
+    <>
+      {a.critical > 0 && tag('security', 'crit', `${a.critical} ${a.critical === 1 ? 'crítico' : 'críticos'}`)}
+      {a.secrets > 0 && tag('security', 'crit', `${a.secrets} ${a.secrets === 1 ? 'segredo' : 'segredos'} no histórico`)}
+      {a.waiting > 0 && tag('features', 'warn', `${a.waiting} ${a.waiting === 1 ? 'spec' : 'specs'} para aprovar`)}
+      {a.draft && tag('project', 'warn', 'entrevista em aberto')}
+    </>
+  )
+}
+
+function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunning, vaultNotes, alerts, onOpen, onOpenView, onTogglePin }: CardProps): React.JSX.Element {
   return (
     <div
       className="card"
@@ -124,6 +155,7 @@ function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunni
         </button>
       </div>
       <div className="card-tags">
+        {alerts && <AlertTags a={alerts} onOpenView={onOpenView} />}
         {p.tags.map((t) => (
           <span key={t} className="tag">
             {t}
@@ -153,7 +185,7 @@ function ProjectCard({ p, isOpen, isPinned, lastOpened, weekSeconds, dockerRunni
 }
 
 export function Home(props: Props): React.JSX.Element {
-  const { projectsDir, projects, openIds, pinned, lastOpened, week, docker, vault, active, onOpen, onTogglePin, onSettings, onRefresh, onClone, onCreateRepo } = props
+  const { projectsDir, projects, openIds, pinned, lastOpened, week, docker, vault, active, alerts, onOpen, onOpenView, onTogglePin, onSettings, onRefresh, onClone, onCreateRepo, onNewProject } = props
   const vaultCount = (p: ProjectInfo): number => vault?.projects[p.id] ?? 0
 
   /** Projeto "tem Docker": arquivo compose ou containers conhecidos. */
@@ -180,6 +212,8 @@ export function Home(props: Props): React.JSX.Element {
     let list = (projects ?? []).filter((p) => {
       if (filter.type === 'tag' && !p.tags.includes(filter.tag)) return false
       if (filter.type === 'recent' && !((lastOpened[p.id] ?? 0) >= recentCutoff)) return false
+      if (filter.type === 'alerts' && !alerts[p.id]) return false
+      if (filter.type === 'git' && p.branch === null) return false
       if (filter.type === 'docker' && dockerOf(p) === null) return false
       if (filter.type === 'vault' && vaultCount(p) === 0) return false
       if (!q) return true
@@ -189,7 +223,7 @@ export function Home(props: Props): React.JSX.Element {
     return list
     // recentCutoff muda a cada render; o filtro só precisa recalcular quando os dados mudam.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, query, filter, lastOpened, docker, vault])
+  }, [projects, query, filter, lastOpened, docker, vault, alerts])
 
   const pinnedSet = new Set(pinned)
   // Fixados: na ordem em que foram fixados.
@@ -197,6 +231,8 @@ export function Home(props: Props): React.JSX.Element {
   const rest = filter.type === 'recent' ? visible : visible.filter((p) => !pinnedSet.has(p.id))
 
   const total = projects?.length ?? 0
+  const alertCount = (projects ?? []).filter((p) => alerts[p.id]).length
+  const gitCount = (projects ?? []).filter((p) => p.branch !== null).length
   const recentCount = (projects ?? []).filter((p) => (lastOpened[p.id] ?? 0) >= recentCutoff).length
 
   const renderCards = (list: ProjectInfo[]): React.JSX.Element => (
@@ -211,7 +247,9 @@ export function Home(props: Props): React.JSX.Element {
           weekSeconds={week[p.id]}
           dockerRunning={dockerOf(p)}
           vaultNotes={vaultCount(p)}
+          alerts={alerts[p.id]}
           onOpen={() => onOpen(p)}
+          onOpenView={(view) => onOpenView(p, view)}
           onTogglePin={() => onTogglePin(p)}
         />
       ))}
@@ -253,7 +291,10 @@ export function Home(props: Props): React.JSX.Element {
             + clonar
           </button>
           <button className="btn" onClick={onCreateRepo} title="Criar um repositório na sua conta do GitHub e clonar">
-            + novo
+            + repositório
+          </button>
+          <button className="btn btn-primary" onClick={onNewProject} title="Criar a pasta e começar a entrevista do projeto com o Claude">
+            + novo projeto
           </button>
         </div>
 
@@ -262,6 +303,24 @@ export function Home(props: Props): React.JSX.Element {
             <button className={`chip ${filter.type === 'all' ? 'active' : ''}`} onClick={() => setFilter({ type: 'all' })}>
               Todos · {total}
             </button>
+            {(alertCount > 0 || filter.type === 'alerts') && (
+              <button
+                className={`chip ${filter.type === 'alerts' ? 'active' : 'chip-warn'}`}
+                onClick={() => setFilter(filter.type === 'alerts' ? { type: 'all' } : { type: 'alerts' })}
+                title="Specs para aprovar, achados de segurança e entrevistas em aberto"
+              >
+                Esperando você · {alertCount}
+              </button>
+            )}
+            {gitCount < total && (
+              <button
+                className={`chip ${filter.type === 'git' ? 'active' : ''}`}
+                onClick={() => setFilter(filter.type === 'git' ? { type: 'all' } : { type: 'git' })}
+                title="Esconde as pastas que não são repositório git"
+              >
+                Com git · {gitCount}
+              </button>
+            )}
             <button
               className={`chip ${filter.type === 'recent' ? 'active' : ''}`}
               onClick={() => setFilter(filter.type === 'recent' ? { type: 'all' } : { type: 'recent' })}

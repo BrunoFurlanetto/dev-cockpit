@@ -1,0 +1,122 @@
+import { useEffect, useState } from 'react'
+import type { ProjectInfo, VaultChange } from '@shared/ipc'
+import type { ProjectDraft } from '@shared/sdd'
+
+interface Props {
+  project: ProjectInfo
+  visible: boolean
+  vaultChange: VaultChange | null
+  onResume: () => void
+  onSave: () => void
+  onNote: (path: string) => void
+}
+
+const LABELS = ['Por quê', 'O quê', 'Regras', 'Como', 'Visual', 'Fechamento']
+const STATE = { approved: 'Aprovada', current: 'Em andamento', next: 'A seguir' }
+const AT_THE_END = [
+  'Repositório com .gitignore e .env.example',
+  'Proteção contra segredos testada',
+  'Notas do projeto no Vault',
+  'CLAUDE.md com o time de agentes',
+  'Primeira feature pronta para a Marina'
+]
+
+/** Ficha da entrevista, preenchida a partir do rascunho que a skill grava no vault. */
+export function NewProjectView({ project, visible, vaultChange, onResume, onSave, onNote }: Props): React.JSX.Element {
+  const [draft, setDraft] = useState<ProjectDraft | null>(null)
+  const [phase, setPhase] = useState<number | null>(null)
+  useEffect(() => {
+    if (!visible) return
+    let alive = true
+    void window.cockpit.sdd.draft(project.id).then((d) => alive && setDraft(d))
+    return () => {
+      alive = false
+    }
+  }, [project.id, visible, vaultChange])
+
+  const phases = draft?.phases ?? LABELS.map((label, i) => ({ label, state: i === 0 ? ('current' as const) : ('next' as const), answers: [] }))
+  const index = phase ?? draft?.current ?? 0
+  const shown = phases[index]
+
+  return (
+    <div className="sdd">
+      <main className="sdd-main">
+        <header className="sdd-title">
+          <div>
+            <h1>{project.name}</h1>
+            <p>Novo projeto · a ficha acompanha o rascunho salvo no vault</p>
+          </div>
+          <div className="sdd-actions">
+            {draft && !draft.done && (
+              <button className="btn" onClick={onResume}>
+                Retomar entrevista
+              </button>
+            )}
+            {!draft?.done && (
+              <button className="btn" onClick={onSave} title="Pede ao Claude para gravar o rascunho com o que você já respondeu">
+                Salvar e continuar depois
+              </button>
+            )}
+          </div>
+        </header>
+
+        <div className="np-phases" role="tablist" aria-label="Fases">
+          {phases.map((p, i) => (
+            <button key={p.label} role="tab" aria-selected={i === index} className={`${p.state} ${i === index ? 'active' : ''}`} onClick={() => setPhase(i)}>
+              <strong>
+                {i + 1}. {p.label}
+              </strong>
+              <span>{STATE[p.state]}</span>
+            </button>
+          ))}
+        </div>
+
+        {shown.answers.length > 0 ? (
+          <dl className="np-answers">
+            {shown.answers.map((a, i) => (
+              <div key={i}>
+                <dt>{a.q || '—'}</dt>
+                <dd>{a.a}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="sdd-box muted">
+            {draft ? 'Nada registrado nesta fase ainda.' : 'O rascunho ainda não existe no vault. Responda às perguntas no terminal; ao salvar, as respostas aparecem aqui.'}
+          </p>
+        )}
+
+        {draft && draft.confirm.length > 0 && (
+          <div className="sdd-box warn">
+            <span className="label">Confirmar</span>
+            <ul>
+              {draft.confirm.map((c, i) => (
+                <li key={i}>{c}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <section>
+          <span className="label">Ao terminar</span>
+          <ul className="np-end">
+            {AT_THE_END.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </section>
+
+        <div className="sdd-foot">
+          <span className="sdd-source">
+            {draft ? (draft.done ? 'entrevista concluída' : `rascunho: fase ${draft.current + 1} de 6${draft.updated ? ` · ${draft.updated}` : ''}`) : 'sem rascunho salvo'}
+          </span>
+          {draft && (
+            <button className="link-btn" onClick={() => onNote(draft.path)}>
+              abrir rascunho
+            </button>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}

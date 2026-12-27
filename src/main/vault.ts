@@ -29,6 +29,8 @@ interface Entry {
   /** Texto em minúsculas (caminho + corpo) para busca e menções. */
   haystack: string
   body: string
+  /** Arquivo inteiro, com o frontmatter como está. */
+  raw: string
   /** Planejamento ativo (`status: em-planejamento`). */
   planning: boolean
 }
@@ -69,7 +71,7 @@ async function loadEntry(abs: string): Promise<Entry | null> {
       projeto: typeof projetoRaw === 'string' ? projetoRaw : null
     }
     const planning = isActivePlanning(fm['status'] ?? fm['estado'], rel)
-    return { meta, body, planning, haystack: `${rel}\n${body}`.toLowerCase() }
+    return { meta, body, raw: text, planning, haystack: `${rel}\n${body}`.toLowerCase() }
   } catch {
     return null
   }
@@ -220,6 +222,29 @@ function safeAbs(rel: string): string | null {
   if (clean.split('/').some((seg) => seg === '..' || seg === '' || seg.startsWith('.'))) return null
   const abs = resolve(root, clean)
   return abs.startsWith(root + sep) ? abs : null
+}
+
+/** Notas dentro de uma pasta do vault (sem diferenciar maiúsculas), com o texto inteiro. */
+export function notesUnder(folder: string): { path: string; raw: string }[] {
+  const prefix = `${folder}/`.toLowerCase()
+  const out: { path: string; raw: string }[] = []
+  for (const e of entries.values()) if (e.meta.path.toLowerCase().startsWith(prefix)) out.push({ path: e.meta.path, raw: e.raw })
+  return out
+}
+
+export const notePaths = (): string[] => [...entries.keys()]
+
+/** Texto atual no disco (não o do índice) e o caminho absoluto. */
+export async function readRawNote(rel: string): Promise<{ abs: string; raw: string } | null> {
+  const abs = safeAbs(rel)
+  if (!abs) return null
+  try {
+    const stat = await fs.stat(abs)
+    if (!stat.isFile() || stat.size > MAX_MD_BYTES) return null
+    return { abs, raw: await fs.readFile(abs, 'utf8') }
+  } catch {
+    return null
+  }
 }
 
 export async function readNote(rel: string): Promise<VaultNote | null> {

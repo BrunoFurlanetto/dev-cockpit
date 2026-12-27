@@ -1,0 +1,148 @@
+import { approvalHash, coverText, criteriaOf, featureSteps, findSpecs, headline, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, vaultPathFrom } from '../src/main/specCore'
+
+const BODY = `# Exportar relatório
+
+> Baixar as horas em CSV.
+
+## Critérios de aceitação
+
+| ID | Tipo | Critério | Como verificar |
+|----|------|----------|----------------|
+| CA-01 | auto | Exporta \\| separa | pytest |
+| CA-02 | manual | Abre no Excel | abrir |
+| CA-03 | removido | Antigo | — |
+
+## Fora do escopo
+
+- PDF
+
+## Permissões e acesso
+
+- Só o dono
+`
+const PATH = 'Dev projects/X/features/exportar/exportar.md'
+const base = { ultimo_ca: '3', status: 'aguardando-aprovacao' }
+
+test('frontmatter fica como texto (hash só de dígitos não vira número)', () => {
+  expect(rawFrontmatter('---\naprovacao_hash: "0012345678901234"\naprovado_em: 2026-01-02\n---\n# x')).toEqual({
+    aprovacao_hash: '0012345678901234',
+    aprovado_em: '2026-01-02'
+  })
+  expect(rawFrontmatter('# sem frontmatter')).toEqual({})
+})
+
+test('critérios respeitam o pipe escapado', () => {
+  expect(criteriaOf(BODY).map((c) => [c.id, c.type, c.text])).toEqual([
+    ['CA-01', 'auto', 'Exporta \\| separa'],
+    ['CA-02', 'manual', 'Abre no Excel'],
+    ['CA-03', 'removido', 'Antigo']
+  ])
+})
+
+test('spec completa sem aprovação espera por você', () => {
+  const s = specState(PATH, BODY, base)
+  expect(s).toMatchObject({ group: 'waiting', canApprove: true, canImplement: false, problems: [], legacy: false })
+})
+
+test('aprovada com hash certo pode ser implementada', () => {
+  const s = specState(PATH, BODY, { ...base, status: 'aprovado', aprovado_em: '2026-01-02', aprovacao_hash: approvalHash(BODY) })
+  expect(s).toMatchObject({ group: 'approved', canImplement: true, canApprove: false, changedAfterApproval: false })
+})
+
+test('spec alterada depois da aprovação volta a esperar e não pode ser implementada', () => {
+  const fm = { ...base, status: 'em-andamento', aprovado_em: '2026-01-02', aprovacao_hash: approvalHash(BODY) }
+  const s = specState(PATH, BODY.replace('- PDF', '- PDF e XLS'), fm)
+  expect(s).toMatchObject({ group: 'waiting', canImplement: false, changedAfterApproval: true })
+})
+
+test('hash igual ao do checar-cobertura.py', () => {
+  // Valor gerado pelo script; se mudar, a aprovação deixa de bater.
+  expect(approvalHash(BODY)).toBe('0db86797ed36b0f4')
+})
+
+test('hash ignora espaços e separadores de tabela', () => {
+  expect(approvalHash(BODY.replace('| CA-01 | auto |', '|  CA-01  |auto|'))).toBe(approvalHash(BODY))
+})
+
+test('problemas de estrutura impedem a aprovação', () => {
+  const s = specState(PATH, BODY.replace('## Fora do escopo', '## Notas'), { ...base, ultimo_ca: '2' })
+  expect(s.canApprove).toBe(false)
+  expect(s.problems).toEqual(['falta a seção "Fora do escopo"', 'existe ID acima de "ultimo_ca"'])
+})
+
+test('formato antigo é agrupado pelo status e nunca é aprovável', () => {
+  const st = (status: string, path = PATH): string => specState(path, '# x', { status }).group
+  expect(specState(PATH, '# x', { status: 'pendente' })).toMatchObject({ legacy: true, canApprove: false, canImplement: false })
+  expect([st('em-planejamento'), st('em-andamento'), st('concluida-pendente-deploy'), st('mergeado-released')]).toEqual(['planning', 'progress', 'archived', 'archived'])
+  expect(st('em-andamento', 'Dev projects/X/features/_arquivo/a.md')).toBe('archived')
+  expect(specState(PATH, '# x', { status: 'em-andamento', fluxo: 'antigo', liberado_em: '2026-01-01' }).canImplement).toBe(true)
+})
+
+test('acha specs em pasta, soltas e arquivadas; ignora notas de apoio', () => {
+  const f = (p: string, tipo = ''): { path: string; tipo: string } => ({ path: `V/P/features/${p}`, tipo })
+  const got = findSpecs('V/P', [
+    f('a/a.md'),
+    f('a/seguranca.md'),
+    f('a/cobertura.md'),
+    f('a/pr.md'),
+    f('a/agentes/dev.md', 'nota-agente'),
+    f('b.md'),
+    f('b.seguranca.md'),
+    f('Arquivados/c/c.md'),
+    f('d/plano.md', 'planejamento'),
+    { path: 'V/P/memory.md', tipo: '' }
+  ])
+  expect(got.map((x) => x.slug)).toEqual(['a', 'b', 'c', 'plano'])
+})
+
+test('nota de segurança: ao lado no formato novo, com prefixo na spec solta', () => {
+  expect(sidePath('V/features/a/a.md', 'seguranca')).toBe('V/features/a/seguranca.md')
+  expect(sidePath('V/features/b.md', 'seguranca')).toBe('V/features/b.seguranca.md')
+})
+
+test('cobertura: o pior resultado do critério vale', () => {
+  const cov = parseCoverage(
+    '| CA | Tipo | Teste | Resultado |\n|--|--|--|--|\n| CA-01 | auto | t.py::a | passou |\n| CA-01 | auto | t.py::b | falhou |\n| CA-02 | manual | — | manual |\n\n## Avisos\n\n- teste sem critério\n',
+    { commit: 'abc' }
+  )
+  const list = mergeCriteria(BODY, cov)
+  expect(list.map((c) => c.result)).toEqual(['failed', 'manual'])
+  expect(coverText(list, cov)).toBe('1 de 1 automáticos cobertos')
+  expect(cov.warnings).toEqual(['teste sem critério'])
+  expect(coverText(mergeCriteria(BODY, null), null)).toBe('1 automático, 1 manual')
+})
+
+test('etapas: crítico aberto segura a segurança e o PR', () => {
+  const cov = parseCoverage('| CA-01 | auto | t | passou |', {})
+  const list = mergeCriteria(BODY, cov)
+  const st = (n: number | null): string[] => featureSteps({ group: 'progress', canImplement: true }, list, cov, n).map((s) => s.state)
+  expect(st(1)).toEqual(['done', 'done', 'done', 'done', 'done', 'blocked', 'pending'])
+  expect(st(0)[6]).toBe('current')
+  expect(featureSteps({ group: 'progress', canImplement: true }, list, null, null)[2].state).toBe('unknown')
+})
+
+test('título e objetivo', () => {
+  expect(headline(BODY, 'x')).toEqual({ title: 'Exportar relatório', goal: 'Baixar as horas em CSV.' })
+})
+
+test('path do vault no CLAUDE.md; recusa caminho que escapa', () => {
+  expect(vaultPathFrom('**Path do projeto:** `Dev projects/Loja/`')).toBe('Dev projects/Loja')
+  expect(vaultPathFrom('**Path do projeto:** a definir')).toBeNull()
+  expect(vaultPathFrom('**Path do projeto:** ../fora')).toBeNull()
+  expect(vaultPathFrom('**Path do projeto:** C:/fora')).toBeNull()
+})
+
+test('etapa gravada pelo orquestrador vale mais que a dedução', () => {
+  const steps = (etapa: string, situacao: string, group: 'approved' | 'progress' | 'waiting' = 'progress', critical: number | null = null): string[] =>
+    featureSteps({ group, canImplement: true }, [], null, critical, parseStage({ etapa, situacao, atualizado: '2026-12-26T22:40' })).map((s) => s.state)
+  expect(steps('codigo', 'em-andamento')).toEqual(['done', 'done', 'current', 'pending', 'pending', 'pending', 'pending'])
+  expect(steps('contratos', 'aguardando-bruno', 'approved')[1]).toBe('waiting')
+  expect(steps('testes', 'bloqueada')[3]).toBe('blocked')
+  // Correção recomeçou, mas o crítico segue em aberto.
+  expect(steps('codigo', 'em-andamento', 'progress', 1)[5]).toBe('blocked')
+  // Spec esperando aprovação: a etapa gravada antes não conta.
+  expect(steps('revisao', 'em-andamento', 'waiting')).toEqual(['current', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending'])
+  expect(parseStage({ etapa: 'deploy', situacao: 'em-andamento' })).toBeNull()
+  expect(parseStage({ etapa: 'codigo', situacao: 'constructor' })).toBeNull()
+  expect(parseStage({ etapa: 'codigo', situacao: 'bloqueada', atualizado: 'ontem' })?.at).toBeNull()
+})

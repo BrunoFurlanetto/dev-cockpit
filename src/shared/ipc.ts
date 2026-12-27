@@ -1,4 +1,6 @@
 // Tipos e canais compartilhados entre main, preload e renderer.
+import type { ClaudeLimits } from './limits'
+import type { ActionResult, FeatureDetail, FeatureList, ProjectAlerts, ProjectDraft, SecretStatus, SecurityView } from './sdd'
 import type { ShortcutMap } from './shortcuts'
 import type { ModelPatch, NewestModels } from './models'
 import type { VaultMode } from './vaultMode'
@@ -605,7 +607,22 @@ export const IPC = {
   obsidianStatus: 'obsidian:status',
   obsidianOpen: 'obsidian:open',
   obsidianWaitReady: 'obsidian:wait-ready',
-  obsidianChanged: 'obsidian:changed'
+  obsidianChanged: 'obsidian:changed',
+  projectsCreateLocal: 'projects:createLocal',
+  projectsAlerts: 'projects:alerts',
+  claudeLimits: 'claude:limits',
+  claudeLimitsChanged: 'claude:limitsChanged',
+  sddLink: 'sdd:link',
+  sddFeatures: 'sdd:features',
+  sddFeature: 'sdd:feature',
+  sddSpec: 'sdd:spec',
+  sddApprove: 'sdd:approve',
+  sddDraft: 'sdd:draft',
+  securityGet: 'security:get',
+  securityTest: 'security:test',
+  securityScan: 'security:scan',
+  securityMark: 'security:mark',
+  securityChanged: 'security:changed'
 } as const
 
 // ---------- 1.2.0: grafo do codebase (CodeGraph) ----------
@@ -739,6 +756,10 @@ export interface CockpitApi {
     onCloneProgress(cb: (p: CloneProgress) => void): () => void
     /** Cria um repositório na conta do GitHub e o clona; o progresso vem por onCloneProgress. */
     createRepo(name: string, isPrivate: boolean): Promise<CreateRepoResult>
+    /** Cria só a pasta, para a entrevista de projeto novo; o repositório nasce no fim dela. */
+    createLocal(name: string): Promise<ActionResult>
+    /** O que espera por você em cada projeto. */
+    alerts(): Promise<Record<string, ProjectAlerts>>
   }
   pty: {
     create(opts: PtyCreateOptions): Promise<PtyCreated>
@@ -817,6 +838,28 @@ export interface CockpitApi {
   claude: {
     states(): Promise<ClaudeSessionState[]>
     onState(cb: (s: ClaudeSessionState) => void): () => void
+    limits(): Promise<ClaudeLimits>
+    onLimits(cb: (l: ClaudeLimits) => void): () => void
+  }
+  /** Specs e rascunho do fluxo SDD, lidos do vault. */
+  sdd: {
+    /** Liga o projeto a uma pasta do vault; null desfaz. */
+    link(projectId: string, folder: string | null): Promise<void>
+    features(projectId: string): Promise<FeatureList>
+    feature(projectId: string, path: string): Promise<FeatureDetail | null>
+    /** Spec de qualquer projeto pelo caminho no vault; null = a nota não é uma spec. */
+    spec(path: string): Promise<FeatureDetail | null>
+    /** Só com clique do usuário; `hash` é o do texto que estava na tela. */
+    approve(projectId: string, path: string, hash: string): Promise<ActionResult>
+    draft(projectId: string): Promise<ProjectDraft | null>
+  }
+  security: {
+    get(projectId: string): Promise<SecurityView>
+    test(projectId: string): Promise<ActionResult>
+    scan(projectId: string): Promise<ActionResult>
+    mark(projectId: string, findingId: string, status: SecretStatus): Promise<ActionResult>
+    /** A situação de algum achado mudou no arquivo compartilhado. */
+    onChanged(cb: () => void): () => void
   }
   notify: {
     /**

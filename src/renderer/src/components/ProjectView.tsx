@@ -39,12 +39,15 @@ import { finalizeReducer, runFinalizeExit, FINALIZE_CLOSE_DELAY_MS, type Finaliz
 import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
 import { Toast } from './Toast'
 import { promptRoute } from '../promptRoute'
+import { chatSessionKey } from '../chatSession'
 import type { ProjectRequest } from '../requests'
 
 type ViewMode = 'workspace' | 'review' | 'prs' | 'features' | 'security' | 'project'
 
 /** Marca de direção esquerda→direita (para textos cortados com direction: rtl). */
 const LRM = String.fromCharCode(0x200e)
+
+const isSddView = (v: ViewMode): boolean => v === 'features' || v === 'security' || v === 'project'
 
 interface Session {
   key: number
@@ -174,7 +177,9 @@ export function ProjectView(props: Props): React.JSX.Element {
     finalizeMessage
   } = props
   const [viewMode, setViewMode] = useState<ViewMode>('workspace')
-  const sddMode = viewMode === 'features' || viewMode === 'security' || viewMode === 'project'
+  const sddMode = isSddView(viewMode)
+  /** Terminal ou comando novo não aparece ao lado das telas SDD: volta à área de trabalho. */
+  const leaveChat = useCallback(() => setViewMode((m) => (isSddView(m) ? 'workspace' : m)), [])
   /** Topo da coluna do terminal nas telas SDD (detalhe do achado, notas da spec). */
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   const toggleView = (v: ViewMode) => (): void => setViewMode((m) => (m === v ? 'workspace' : v))
@@ -248,7 +253,10 @@ export function ProjectView(props: Props): React.JSX.Element {
   const addSession = useCallback(
     (kind: SessionKind, pendingPrompt?: string, reviewArm?: 'armed', agent?: string) => {
       const key = nextKey.current++
-      if (kind !== 'claude') agent = undefined
+      if (kind !== 'claude') {
+        agent = undefined
+        leaveChat()
+      }
       const title = kind === 'claude' ? claudeTitle(project.name, agent) : 'pwsh'
       const claudeSessionId = kind === 'claude' ? crypto.randomUUID() : undefined
       const obsidian = kind === 'claude' ? ('checking' as const) : undefined
@@ -259,7 +267,7 @@ export function ProjectView(props: Props): React.JSX.Element {
       setCurrent(key)
       if (obsidian) gateObsidian(key)
     },
-    [project.name, project.path, gateObsidian]
+    [project.name, project.path, gateObsidian, leaveChat]
   )
 
   // ---------- Seletor de agente ----------
@@ -398,10 +406,12 @@ export function ProjectView(props: Props): React.JSX.Element {
 
 
   /** Sessão do Claude que recebe o "pedir ajuste": a atual, senão a primeira aberta. */
+  /** Aba à vista: ao lado das telas SDD só aparecem conversas do Claude. */
+  const shownKey = sddMode ? chatSessionKey(sessions, current) : current
   const adjustSession = (): Session | undefined => {
     // Inclui abas aguardando o Obsidian: o prompt fica guardado até o pty nascer.
     const alive = sessions.filter((s) => s.kind === 'claude' && !s.exited && !s.pending && (s.ptyId || s.obsidian))
-    return alive.find((s) => s.key === current) ?? alive[0]
+    return alive.find((s) => s.key === shownKey) ?? alive[0]
   }
 
   /** Guarda o prompt na aba; o efeito de pendingPrompt cola quando o Claude estiver pronto. */
@@ -466,6 +476,7 @@ export function ProjectView(props: Props): React.JSX.Element {
    */
   const runCommand = useCallback(
     (commandId: CommandId, label?: string) => {
+      leaveChat()
       setSessions((list) => {
         const existing = [...list].reverse().find((x) => x.commandId === commandId)
         if (existing && !existing.exited) {
@@ -489,7 +500,7 @@ export function ProjectView(props: Props): React.JSX.Element {
         return [...list, fresh]
       })
     },
-    [project.path]
+    [project.path, leaveChat]
   )
 
   const stopCommand = (commandId: CommandId): void => {
@@ -783,7 +794,7 @@ export function ProjectView(props: Props): React.JSX.Element {
       ? { flex: `${1 - layout.vaultRatio} 1 0` }
       : { flex: '1 1 0' }
 
-  const currentSession = sessions.find((s) => s.key === current)
+  const currentSession = sessions.find((s) => s.key === shownKey)
 
   // ---------- Painel de baixo: Docker / To-do ----------
 
@@ -824,7 +835,7 @@ export function ProjectView(props: Props): React.JSX.Element {
       const c = commands.find((x) => x.id === request.commandId)
       runCommand(request.commandId, c?.label)
     } else if (request.type === 'claude') newClaude()
-    else if (request.type === 'finalize') startFinalize(current)
+    else if (request.type === 'finalize') startFinalize(shownKey)
     else if (request.type === 'shellCommand') addSession('shell', request.text)
     else if (request.type === 'shell') addSession('shell')
     else if (request.type === 'view') setViewMode(request.view)
@@ -971,12 +982,12 @@ export function ProjectView(props: Props): React.JSX.Element {
           <div className="panel-header">
             <span className="label">Terminal</span>
             <div className="session-tabs" role="tablist">
-              {sessions.map((s) => (
+              {sessions.filter((s) => !sddMode || s.kind === 'claude').map((s) => (
                 <button
                   key={s.key}
                   role="tab"
-                  aria-selected={s.key === current}
-                  className={`session-tab ${s.key === current ? 'active' : ''} ${s.exited ? 'exited' : ''}`}
+                  aria-selected={s.key === shownKey}
+                  className={`session-tab ${s.key === shownKey ? 'active' : ''} ${s.exited ? 'exited' : ''}`}
                   title={s.agent ? `claude · ${project.name} · @${s.agent} (sessão inteira como o agente)` : undefined}
                   onClick={() => setCurrent(s.key)}
                   onAuxClick={(e) => e.button === 1 && closeSession(s.key)}
@@ -1039,12 +1050,16 @@ export function ProjectView(props: Props): React.JSX.Element {
                 ))}
               </select>
             )}
-            <button className="new-session" onClick={() => addSession('shell')} title="Novo PowerShell">
-              + pwsh
-            </button>
-            <button className="new-session" onClick={() => setSshOpen(true)} title="Conectar por SSH a um servidor do projeto">
-              ssh
-            </button>
+            {!sddMode && (
+              <>
+                <button className="new-session" onClick={() => addSession('shell')} title="Novo PowerShell">
+                  + pwsh
+                </button>
+                <button className="new-session" onClick={() => setSshOpen(true)} title="Conectar por SSH a um servidor do projeto">
+                  ssh
+                </button>
+              </>
+            )}
             {sshOpen && (
               <SshDialog
                 projectId={project.id}
@@ -1072,7 +1087,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                 ))}
               </select>
             )}
-            {currentSession?.kind === 'claude' && !currentSession.exited && (
+            {!sddMode && currentSession?.kind === 'claude' && !currentSession.exited && (
               <button
                 className="new-session"
                 disabled={!canFinalize(currentSession)}
@@ -1086,41 +1101,45 @@ export function ProjectView(props: Props): React.JSX.Element {
               {LRM}
               {currentSession?.cwd ?? project.path}
             </span>
-            <button
-              className={`icon-btn ${layout.rightHidden ? '' : 'on'}`}
-              aria-label={layout.rightHidden ? 'Mostrar painéis laterais' : 'Esconder painéis laterais'}
-              aria-pressed={!layout.rightHidden}
-              title={layout.rightHidden ? 'Mostrar Vault e Docker' : 'Esconder Vault e Docker'}
-              onClick={() => setLayout({ rightHidden: !layout.rightHidden })}
-            >
-              <SidePanelIcon />
-            </button>
+            {!sddMode && (
+              <button
+                className={`icon-btn ${layout.rightHidden ? '' : 'on'}`}
+                aria-label={layout.rightHidden ? 'Mostrar painéis laterais' : 'Esconder painéis laterais'}
+                aria-pressed={!layout.rightHidden}
+                title={layout.rightHidden ? 'Mostrar Vault e Docker' : 'Esconder Vault e Docker'}
+                onClick={() => setLayout({ rightHidden: !layout.rightHidden })}
+              >
+                <SidePanelIcon />
+              </button>
+            )}
           </div>
 
-          <CommandStrip
-            commands={commands}
-            detected={detected}
-            states={commandStates}
-            onRun={(c) => runCommand(c.id, c.label)}
-            onStop={(c) => stopCommand(c.id)}
-            onAdd={async (label, command) => {
-              const r = await window.cockpit.commands.addCustom(project.id, label, command)
-              setCommands(r.commands)
-              setDetected(r.detected)
-            }}
-            onRemove={(c) => {
-              if (!window.confirm(`Remover o comando "${c.label}"?`)) return
-              void window.cockpit.commands.removeCustom(project.id, c.id).then((r) => {
+          {!sddMode && (
+            <CommandStrip
+              commands={commands}
+              detected={detected}
+              states={commandStates}
+              onRun={(c) => runCommand(c.id, c.label)}
+              onStop={(c) => stopCommand(c.id)}
+              onAdd={async (label, command) => {
+                const r = await window.cockpit.commands.addCustom(project.id, label, command)
                 setCommands(r.commands)
                 setDetected(r.detected)
-              })
-            }}
-          />
+              }}
+              onRemove={(c) => {
+                if (!window.confirm(`Remover o comando "${c.label}"?`)) return
+                void window.cockpit.commands.removeCustom(project.id, c.id).then((r) => {
+                  setCommands(r.commands)
+                  setDetected(r.detected)
+                })
+              }}
+            />
+          )}
 
           <div className="terminal-stack">
             {sessions.map((s) =>
               s.pending ? (
-                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === current)}>
+                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === shownKey)}>
                   <span className="label" style={{ color: 'var(--accent)' }}>
                     Sessão do Claude restaurada
                   </span>
@@ -1182,7 +1201,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                   )}
                 </div>
               ) : s.obsidian === 'waiting' ? (
-                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === current)}>
+                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === shownKey)}>
                   <span className="label" style={{ color: 'var(--accent)' }}>
                     aguardando Obsidian…
                   </span>
@@ -1194,7 +1213,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                   </div>
                 </div>
               ) : s.obsidian === 'checking' ? (
-                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === current)} />
+                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === shownKey)} />
               ) : (
                 <TerminalPane
                   key={s.key}
@@ -1209,7 +1228,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                   accent={accent}
                   fontFamily={terminalFont.family}
                   fontSize={terminalFont.size}
-                  visible={active && s.key === current}
+                  visible={active && s.key === shownKey}
                   onCreated={(info) => update(s.key, { title: info.title, cwd: info.cwd, ptyId: info.id })}
                   onExit={() => {
                     update(s.key, { exited: true })
@@ -1220,16 +1239,18 @@ export function ProjectView(props: Props): React.JSX.Element {
                 />
               )
             )}
-            {sessions.length === 0 && (
+            {!currentSession && (sddMode || sessions.length === 0) && (
               <div className="terminal-empty">
-                <span>Nenhuma sessão aberta.</span>
+                <span>{sddMode ? 'Nenhuma conversa aberta.' : 'Nenhuma sessão aberta.'}</span>
                 <div className="row">
                   <button className="btn" onClick={newClaude}>
                     nova sessão do Claude
                   </button>
-                  <button className="btn" onClick={() => addSession('shell')}>
-                    novo PowerShell
-                  </button>
+                  {!sddMode && (
+                    <button className="btn" onClick={() => addSession('shell')}>
+                      novo PowerShell
+                    </button>
+                  )}
                 </div>
               </div>
             )}

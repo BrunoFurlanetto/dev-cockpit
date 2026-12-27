@@ -40,6 +40,9 @@ const FEATURE_BOARD = [
 
 export const PLAN_FEATURE_PROMPT = `Quero planejar uma feature nova neste projeto. Siga a skill planejar-feature e comece pelas perguntas.\n\n${FEATURE_BOARD}`
 
+/** Vem do fim da entrevista do projeto: a lista já existe, não faz sentido perguntar qual é. */
+export const FIRST_FEATURE_PROMPT = `Quero planejar a primeira feature da seção "Features em ordem" da nota do projeto. Siga a skill planejar-feature e aproveite o que já foi decidido na entrevista do projeto, sem perguntar de novo.\n\n${FEATURE_BOARD}`
+
 export const RESUME_FEATURE_PROMPT = `Continue o planejamento da feature de onde paramos, sem repetir o que já respondi.\n\n${FEATURE_BOARD}`
 
 const PROJECT_BOARD = boardRules('fase', 6)

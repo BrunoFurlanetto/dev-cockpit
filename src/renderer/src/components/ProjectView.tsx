@@ -23,7 +23,7 @@ import {
 import { agentMention } from '@shared/agents'
 import type { ProjectAlerts } from '@shared/sdd'
 import { PLANNER_AGENT } from '@shared/sdd'
-import { adjustSpecPrompt, fixFindingPrompt, newProjectPrompt, PLAN_FEATURE_PROMPT, RESUME_FEATURE_PROMPT, RESUME_PROJECT_PROMPT, SAVE_DRAFT_PROMPT } from '../sddPrompts'
+import { adjustSpecPrompt, fixFindingPrompt, newProjectPrompt, PLAN_FEATURE_PROMPT, FIRST_FEATURE_PROMPT, RESUME_FEATURE_PROMPT, RESUME_PROJECT_PROMPT, SAVE_DRAFT_PROMPT } from '../sddPrompts'
 import { FeaturesView } from './FeaturesView'
 import { SecurityView } from './SecurityView'
 import { NewProjectView } from './NewProjectView'
@@ -503,9 +503,9 @@ export function ProjectView(props: Props): React.JSX.Element {
     setVaultRequest({ path, nonce: Date.now() })
   }
 
-  const planFeature = (): void => {
+  const planFeature = (prompt = PLAN_FEATURE_PROMPT): void => {
     openBoard('feature')
-    addSession('claude', PLAN_FEATURE_PROMPT, undefined, agents.some((a) => a.name === PLANNER_AGENT) ? PLANNER_AGENT : undefined, 'feature')
+    addSession('claude', prompt, undefined, agents.some((a) => a.name === PLANNER_AGENT) ? PLANNER_AGENT : undefined, 'feature')
   }
 
   const implementSpec = (path: string): void => {
@@ -1036,7 +1036,7 @@ export function ProjectView(props: Props): React.JSX.Element {
           visible={active}
           vaultChange={vaultChange}
           slot={slot}
-          onPlan={planFeature}
+          onPlan={() => planFeature()}
           onBoard={sessions.some((s) => s.board === 'feature' && !s.exited) ? () => openBoard('feature') : undefined}
           onAdjust={(spec, text) => sendAdjust(adjustSpecPrompt(spec, text))}
           onImplement={implementSpec}
@@ -1048,9 +1048,9 @@ export function ProjectView(props: Props): React.JSX.Element {
         <SecurityView project={project} visible={active} vaultChange={vaultChange} slot={slot} onFix={(f) => sendAdjust(fixFindingPrompt(f))} onNote={openNote} onChanged={onAlertsChanged} />
       )}
       {viewMode === 'project' && (
-        <NewProjectView project={project} visible={active} vaultChange={vaultChange} {...boardProps} onResume={(draft) => addSession('claude', draft ? resumePrompt : startPrompt, undefined, undefined, 'project')} onSave={saveDraft} onNote={openNote} />
+        <NewProjectView project={project} visible={active} vaultChange={vaultChange} {...boardProps} onResume={(draft) => addSession('claude', draft ? resumePrompt : startPrompt, undefined, undefined, 'project')} onSave={saveDraft} onPlanFirst={() => planFeature(FIRST_FEATURE_PROMPT)} onNote={openNote} />
       )}
-      {viewMode === 'planning' && <PlanFeatureView project={project} {...boardProps} onPlan={planFeature} onBack={() => setViewMode('features')} />}
+      {viewMode === 'planning' && <PlanFeatureView project={project} {...boardProps} onPlan={() => planFeature()} onBack={() => setViewMode('features')} />}
       {/* Fica montada (escondida) durante a revisão e os PRs para manter os terminais vivos. */}
       <div className={`workspace ${sddMode ? 'beside' : ''} ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode !== 'workspace' && (!sddMode || chatHidden)}>
         {sddMode && <div className="side-slot" ref={setSlot} />}

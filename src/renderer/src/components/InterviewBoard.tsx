@@ -33,6 +33,8 @@ interface Props extends BoardProps {
   zones: Zone[]
   /** Fase usada quando a pergunta não diz de qual é. */
   current: number
+  /** Tudo pronto: o que dizer no lugar de "esperando você". */
+  finished?: ReactNode
   /** Sem conversa: o que oferecer. */
   empty: ReactNode
   before?: ReactNode
@@ -256,7 +258,7 @@ function AskForm({ ask, question, progress, current, sessionId, onProgress }: Fo
 }
 
 /** Quando não há pergunta aberta: o que o Claude está fazendo e o que você pode fazer. */
-function DockStatus({ chat, terminal, empty, onTerminal, onReply, onContinue }: Props): React.JSX.Element {
+function DockStatus({ chat, terminal, finished, empty, onTerminal, onReply, onContinue }: Props): React.JSX.Element {
   const state = chat?.state?.state
   const starting = Boolean(chat && !chat.pending && !chat.exited && !chat.obsidian && (!state || state === 'starting'))
   const [slow, setSlow] = useState(false)
@@ -268,6 +270,7 @@ function DockStatus({ chat, terminal, empty, onTerminal, onReply, onContinue }: 
   }, [starting, chat?.sessionId])
   const [text, setText] = useState('')
 
+  if (finished && (!chat || chat.pending || chat.exited)) return <div className="board-status">{finished}</div>
   if (!chat) return <div className="board-status">{empty}</div>
   if (chat.pending || chat.exited)
     return (
@@ -313,18 +316,19 @@ function DockStatus({ chat, terminal, empty, onTerminal, onReply, onContinue }: 
           setText('')
         }}
       >
+        {finished && <div className="board-status">{finished}</div>}
         {chat.state?.message ? (
           <div className="board-detail md">
             <Prose text={chat.state.message} />
           </div>
         ) : (
-          <p>O Claude está esperando você.</p>
+          !finished && <p>O Claude está esperando você.</p>
         )}
         <div className="board-answer">
           <textarea
             rows={1}
             aria-label="Responder ao Claude"
-            placeholder="Escreva para o Claude"
+            placeholder={finished ? 'Se quiser, peça mais alguma coisa (opcional)' : 'Escreva para o Claude'}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -333,7 +337,7 @@ function DockStatus({ chat, terminal, empty, onTerminal, onReply, onContinue }: 
               e.currentTarget.form?.requestSubmit()
             }}
           />
-          <button type="submit" className="btn btn-primary" disabled={!text.trim()}>
+          <button type="submit" className={finished ? 'btn' : 'btn btn-primary'} disabled={!text.trim()}>
             Enviar
           </button>
         </div>

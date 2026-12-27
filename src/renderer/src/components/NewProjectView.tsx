@@ -11,6 +11,8 @@ interface Props extends BoardProps {
   /** `draft` = há rascunho no vault de onde seguir. */
   onResume: (draft: boolean) => void
   onSave: () => void
+  /** Planeja a primeira feature da lista gravada na nota do projeto. */
+  onPlanFirst: () => void
   onNote: (path: string) => void
 }
 
@@ -19,7 +21,7 @@ const LABELS = ['Por quê', 'O quê', 'Regras', 'Como', 'Visual', 'Fechamento']
 const SETUP_POLL_MS = 5_000
 
 /** Quadro da entrevista: as respostas dadas nele e o rascunho que a skill grava no vault. */
-export function NewProjectView({ project, visible, vaultChange, onResume, onSave, onNote, ...board }: Props): React.JSX.Element {
+export function NewProjectView({ project, visible, vaultChange, onResume, onSave, onPlanFirst, onNote, ...board }: Props): React.JSX.Element {
   const [draft, setDraft] = useState<ProjectDraft | null>(null)
   useEffect(() => {
     if (!visible) return
@@ -56,6 +58,7 @@ export function NewProjectView({ project, visible, vaultChange, onResume, onSave
     const items = p?.state === 'approved' && recorded.length ? recorded : given.length ? [...recorded.filter((r) => !given.some((g) => g.label === r.label)), ...given] : recorded
     return { label, hint: PROJECT_HINTS[i], state: draft?.done || i < current ? 'approved' : i === current ? 'current' : 'next', items }
   })
+  const ready = Boolean(draft?.done) && setup.length > 0 && setup.every((s) => s.done)
   const live = board.chat && !board.chat.exited
 
   return (
@@ -74,6 +77,18 @@ export function NewProjectView({ project, visible, vaultChange, onResume, onSave
           </button>
         )
       }
+      finished={
+        ready && (
+          <>
+            <p>
+              <strong>Entrevista concluída.</strong> Você não precisa responder mais nada. O próximo passo é planejar a primeira feature.
+            </p>
+            <button type="button" className="btn btn-primary" onClick={onPlanFirst}>
+              Planejar primeira feature
+            </button>
+          </>
+        )
+      }
       empty={
         <>
           <p>{draft?.done ? 'Entrevista concluída.' : draft ? 'A entrevista está parada. O Claude retoma da fase em aberto.' : 'Nenhuma entrevista em andamento.'}</p>
@@ -89,7 +104,7 @@ export function NewProjectView({ project, visible, vaultChange, onResume, onSave
           <section className="sdd-box">
             <span className="label">Ao terminar</span>
             {setup.some((s) => !s.done) && <p className="muted">Quem faz estes passos é o Claude, na mesma conversa. Responda às perguntas até a lista fechar.</p>}
-            {setup.length > 0 && setup.every((s) => s.done) && <p className="muted">Tudo pronto. Próximo passo: planejar a primeira feature, na tela Features.</p>}
+            {ready && <p className="muted">Tudo pronto.</p>}
             <ul className="np-end">
               {setup.map((s) => (
                 <li key={s.label} className={s.done ? 'done' : ''}>

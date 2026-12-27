@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { answerOutput, choiceText, cleanAnswers, cleanLog, DONT_KNOW, logEntry, openPhase, parseQuestions, phaseItems, viewOption, viewQuestion, type AskQuestion } from '../src/shared/board'
-import { PLAN_FEATURE_PROMPT, newProjectPrompt, RESUME_FEATURE_PROMPT, RESUME_PROJECT_PROMPT } from '../src/renderer/src/sddPrompts'
+import { FIRST_FEATURE_PROMPT, PLAN_FEATURE_PROMPT, newProjectPrompt, RESUME_FEATURE_PROMPT, RESUME_PROJECT_PROMPT } from '../src/renderer/src/sddPrompts'
 
 const q = (over: Partial<AskQuestion> = {}): AskQuestion => ({
   question: '[2/6] De onde sai a etapa?',
@@ -82,8 +82,8 @@ describe('fases do quadro', () => {
   })
 })
 
-test('as quatro entrevistas pedem as perguntas pela ferramenta', () => {
-  for (const p of [newProjectPrompt('loja'), RESUME_PROJECT_PROMPT, PLAN_FEATURE_PROMPT, RESUME_FEATURE_PROMPT]) {
+test('todas as entrevistas pedem as perguntas pela ferramenta', () => {
+  for (const p of [newProjectPrompt('loja'), RESUME_PROJECT_PROMPT, PLAN_FEATURE_PROMPT, FIRST_FEATURE_PROMPT, RESUME_FEATURE_PROMPT]) {
     expect(p).toContain('AskUserQuestion')
     expect(p).toContain('Aprovar fase')
   }

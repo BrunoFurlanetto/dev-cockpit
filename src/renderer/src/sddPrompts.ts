@@ -25,10 +25,14 @@ export function implementSpecPrompt(path: string): string {
 
 export const PLAN_FEATURE_PROMPT = 'Quero planejar uma feature nova neste projeto. Siga a skill planejar-feature e comece pelas perguntas.'
 
-export const newProjectPrompt = (name: string): string =>
-  `Vamos começar o projeto novo "${name}" do zero, nesta pasta vazia. Siga a skill iniciar-projeto, começando pela entrevista por fases.`
+/** A skill só grava o rascunho quando a entrevista para; a ficha do cockpit precisa dele a cada fase. */
+const DRAFT_EACH_PHASE =
+  'O cockpit mostra o andamento pelo rascunho-planejamento.md no vault. A cada fase que eu aprovar, crie ou atualize esse arquivo no formato da skill planejar-projeto, com as respostas da fase e fase_concluida, antes de seguir para a próxima. Meu ok na fase já é a confirmação para gravar o rascunho; não pergunte de novo. Se não conseguir gravar, me avise.'
 
-export const RESUME_PROJECT_PROMPT = 'Retome a entrevista deste projeto novo a partir do rascunho-planejamento.md, seguindo a skill iniciar-projeto.'
+export const newProjectPrompt = (name: string): string =>
+  `Vamos começar o projeto novo "${name}" do zero, nesta pasta vazia. Siga a skill iniciar-projeto, começando pela entrevista por fases.\n\n${DRAFT_EACH_PHASE}`
+
+export const RESUME_PROJECT_PROMPT = `Retome a entrevista deste projeto novo a partir do rascunho-planejamento.md, seguindo a skill iniciar-projeto.\n\n${DRAFT_EACH_PHASE}`
 
 export const SAVE_DRAFT_PROMPT =
   'Vamos parar por aqui. Salve ou atualize o rascunho-planejamento.md do projeto no vault com o que já respondi; esta mensagem é a confirmação para gravar.'

@@ -57,7 +57,7 @@ export function NewProjectDialog({ projectsDir, onCreated, onClose }: Props): Re
                 }}
               />
               <span className="field-hint clone-hint">
-                {invalid ?? (name ? `Cria ${projectsDir.replace(/[\\/]+$/, '')}\\${name} e começa a entrevista com o Claude.` : 'Cria uma pasta vazia e começa a entrevista por fases com o Claude.')}
+                {invalid ?? (name ? `Cria ${projectsDir.replace(/[\\/]+$/, '')}\\${name} e começa a entrevista com o Claude. A cada fase aprovada, o rascunho é salvo no vault.` : 'Cria uma pasta vazia e começa a entrevista por fases com o Claude.')}
               </span>
             </label>
             {error && (

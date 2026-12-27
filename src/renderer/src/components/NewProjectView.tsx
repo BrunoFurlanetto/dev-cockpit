@@ -33,6 +33,8 @@ export function NewProjectView({ project, visible, vaultChange, onResume, onSave
       alive = false
     }
   }, [project.id, visible, vaultChange])
+  // Fase aprovada: a ficha acompanha, mesmo que você estivesse olhando outra.
+  useEffect(() => setPhase(null), [draft?.current])
 
   const phases = draft?.phases ?? LABELS.map((label, i) => ({ label, state: i === 0 ? ('current' as const) : ('next' as const), answers: [] }))
   const index = phase ?? draft?.current ?? 0
@@ -44,7 +46,7 @@ export function NewProjectView({ project, visible, vaultChange, onResume, onSave
         <header className="sdd-title">
           <div>
             <h1>{project.name}</h1>
-            <p>Novo projeto · a ficha acompanha o rascunho salvo no vault</p>
+            <p>Novo projeto · a ficha avança quando você aprova uma fase e o Claude grava o rascunho no vault</p>
           </div>
           <div className="sdd-actions">
             {draft && !draft.done && (
@@ -82,7 +84,7 @@ export function NewProjectView({ project, visible, vaultChange, onResume, onSave
           </dl>
         ) : (
           <p className="sdd-box muted">
-            {draft ? 'Nada registrado nesta fase ainda.' : 'O rascunho ainda não existe no vault. Responda às perguntas no terminal; ao salvar, as respostas aparecem aqui.'}
+            {draft ? 'Nada registrado nesta fase ainda.' : 'O rascunho ainda não existe no vault. Responda às perguntas no terminal; ao aprovar cada fase, as respostas aparecem aqui.'}
           </p>
         )}
 

@@ -3,7 +3,7 @@
  * fora de pastas de arquivo (archive, arquivados...).
  */
 
-const ARCHIVE_SEGMENT = /^(archive|archived|arquivo|arquivad[oa]s?)$/i
+const ARCHIVE_SEGMENT = /^_?(archive|archived|arquivos?|arquivad[oa]s?)$/i
 
 function normalize(s: string): string {
   return s

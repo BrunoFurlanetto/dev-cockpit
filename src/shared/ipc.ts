@@ -1,4 +1,7 @@
 // Tipos e canais compartilhados entre main, preload e renderer.
+import type { ClaudeLimits } from './limits'
+import type { ActionResult, FeatureDetail, FeatureList, ProjectAlerts, ProjectDraft, SetupItem, SecretStatus, SecurityView } from './sdd'
+import type { BoardAnswer, PendingAsk } from './board'
 import type { ShortcutMap } from './shortcuts'
 import type { ModelPatch, NewestModels } from './models'
 import type { VaultMode } from './vaultMode'
@@ -131,6 +134,8 @@ export interface PtyExit {
 
 // ---------- Etapa 2: sessão, fixados, layout, tempo ----------
 
+export type BoardKind = 'project' | 'feature'
+
 export interface SavedTerminal {
   /** Sessões 'command' não são restauradas. */
   kind: Exclude<SessionKind, 'command'>
@@ -140,6 +145,8 @@ export interface SavedTerminal {
   hadPrompt?: boolean
   /** Agente da sessão (`--agent`), repetido ao retomar. */
   agent?: string
+  /** Entrevista respondida no quadro. */
+  board?: BoardKind
 }
 
 export interface SavedSession {
@@ -163,6 +170,8 @@ export interface PanelLayout {
   dockerCollapsed: boolean
   /** Aba do painel de baixo; sem valor = Docker se o projeto usa Docker, senão To-do. */
   bottomTab?: 'docker' | 'todo'
+  /** Grupo "Em andamento" escondido na lista da tela Features. */
+  featuresProgressHidden?: boolean
 }
 
 export const DEFAULT_LAYOUT: PanelLayout = {
@@ -325,6 +334,12 @@ export interface ClaudeSessionState {
   notificationType: string | null
   /** Algum hook já chegou desta sessão (sem hooks, só há a reserva por inatividade). */
   hooked: boolean
+  /** Pergunta esperando resposta no quadro da entrevista. */
+  ask: PendingAsk | null
+  /** Última resposta do Claude (só conversas do quadro). */
+  message: string | null
+  /** Respostas dadas no quadro nesta execução. */
+  answers: BoardAnswer[]
 }
 
 export interface PromptHistoryEntry {
@@ -533,6 +548,8 @@ export const IPC = {
   docsChanged: 'docs:changed',
   claudeStates: 'claude:states',
   claudeState: 'claude:state',
+  claudeBoard: 'claude:board',
+  claudeAnswer: 'claude:answer',
   notifyShow: 'notify:show',
   notifyClick: 'notify:click',
   promptHistory: 'prompt:history',
@@ -605,7 +622,23 @@ export const IPC = {
   obsidianStatus: 'obsidian:status',
   obsidianOpen: 'obsidian:open',
   obsidianWaitReady: 'obsidian:wait-ready',
-  obsidianChanged: 'obsidian:changed'
+  obsidianChanged: 'obsidian:changed',
+  projectsCreateLocal: 'projects:createLocal',
+  projectsAlerts: 'projects:alerts',
+  claudeLimits: 'claude:limits',
+  claudeLimitsChanged: 'claude:limitsChanged',
+  sddLink: 'sdd:link',
+  sddFeatures: 'sdd:features',
+  sddFeature: 'sdd:feature',
+  sddSpec: 'sdd:spec',
+  sddApprove: 'sdd:approve',
+  sddDraft: 'sdd:draft',
+  sddSetup: 'sdd:setup',
+  securityGet: 'security:get',
+  securityTest: 'security:test',
+  securityScan: 'security:scan',
+  securityMark: 'security:mark',
+  securityChanged: 'security:changed'
 } as const
 
 // ---------- 1.2.0: grafo do codebase (CodeGraph) ----------
@@ -739,6 +772,10 @@ export interface CockpitApi {
     onCloneProgress(cb: (p: CloneProgress) => void): () => void
     /** Cria um repositório na conta do GitHub e o clona; o progresso vem por onCloneProgress. */
     createRepo(name: string, isPrivate: boolean): Promise<CreateRepoResult>
+    /** Cria só a pasta, para a entrevista de projeto novo; o repositório nasce no fim dela. */
+    createLocal(name: string): Promise<ActionResult>
+    /** O que espera por você em cada projeto. */
+    alerts(): Promise<Record<string, ProjectAlerts>>
   }
   pty: {
     create(opts: PtyCreateOptions): Promise<PtyCreated>
@@ -817,6 +854,33 @@ export interface CockpitApi {
   claude: {
     states(): Promise<ClaudeSessionState[]>
     onState(cb: (s: ClaudeSessionState) => void): () => void
+    /** Manda as perguntas desta conversa para o quadro (ou de volta para o terminal). */
+    board(sessionId: string, on: boolean): Promise<void>
+    /** `answers` por texto da pergunta; null = responder no terminal. */
+    answer(sessionId: string, askId: string, answers: Record<string, string> | null, log: BoardAnswer[]): Promise<boolean>
+    limits(): Promise<ClaudeLimits>
+    onLimits(cb: (l: ClaudeLimits) => void): () => void
+  }
+  /** Specs e rascunho do fluxo SDD, lidos do vault. */
+  sdd: {
+    /** Liga o projeto a uma pasta do vault; null desfaz. */
+    link(projectId: string, folder: string | null): Promise<void>
+    features(projectId: string): Promise<FeatureList>
+    feature(projectId: string, path: string): Promise<FeatureDetail | null>
+    /** Spec de qualquer projeto pelo caminho no vault; null = a nota não é uma spec. */
+    spec(path: string): Promise<FeatureDetail | null>
+    /** Só com clique do usuário; `hash` é o do texto que estava na tela. */
+    approve(projectId: string, path: string, hash: string): Promise<ActionResult>
+    draft(projectId: string): Promise<ProjectDraft | null>
+    setup(projectId: string): Promise<SetupItem[]>
+  }
+  security: {
+    get(projectId: string): Promise<SecurityView>
+    test(projectId: string): Promise<ActionResult>
+    scan(projectId: string): Promise<ActionResult>
+    mark(projectId: string, findingId: string, status: SecretStatus): Promise<ActionResult>
+    /** A situação de algum achado mudou no arquivo compartilhado. */
+    onChanged(cb: () => void): () => void
   }
   notify: {
     /**

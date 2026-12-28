@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VaultNote } from '@shared/ipc'
-import { buildPrompt, promptHistoryKey } from '../src/renderer/src/components/PromptDialog'
+import { buildPrompt, promptHistoryKey, nextTarget } from '../src/renderer/src/components/PromptDialog'
 
 const note: VaultNote = {
   path: 'docs/plano.md',
@@ -30,4 +30,12 @@ describe('promptHistoryKey', () => {
     expect(promptHistoryKey(note, 'vault')).toBe('docs/plano.md')
     expect(promptHistoryKey(note, 'project')).toBe('projeto:C:/proj/docs/plano.md')
   })
+})
+
+test('escolha da sessão resiste a avisos de estado e volta à primeira ao trocar de projeto', () => {
+  expect(nextTarget('new', ['a', 'b'], false)).toBe('new')
+  expect(nextTarget('b', ['a', 'b'], false)).toBe('b')
+  expect(nextTarget('fechada', ['a'], false)).toBe('a')
+  expect(nextTarget('new', ['c'], true)).toBe('c')
+  expect(nextTarget('a', [], true)).toBe('new')
 })

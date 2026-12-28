@@ -14,6 +14,10 @@ export type ProjectRequest =
   | { nonce: number; type: 'toggleReview' }
   | { nonce: number; type: 'focusSession'; sessionId: string }
   | { nonce: number; type: 'finalize' }
+  /** Abre uma das telas do fluxo SDD. */
+  | { nonce: number; type: 'view'; view: 'features' | 'security' | 'project' }
+  /** Projeto recém-criado: abre a ficha e começa a entrevista. */
+  | { nonce: number; type: 'newProject' }
   /** Abre um PowerShell e roda o comando (instalação do CodeGraph). */
   | { nonce: number; type: 'shellCommand'; text: string }
 

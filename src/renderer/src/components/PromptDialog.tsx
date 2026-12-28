@@ -4,7 +4,9 @@ import { withMention } from '@shared/agents'
 import type { VaultMode } from '@shared/vaultMode'
 import { relativeTime } from '../format'
 import { CloseIcon } from './Icons'
-import { buildPrPrompt, type PromptSource } from '../prPrompt'
+import { ORCHESTRATOR_AGENT, type FeatureDetail } from '@shared/sdd'
+import { buildPrPrompt, stripControl, type PromptSource } from '../prPrompt'
+import { implementSpecPrompt } from '../sddPrompts'
 
 export interface ClaudeSessionRef {
   sessionId: string
@@ -12,6 +14,12 @@ export interface ClaudeSessionRef {
 }
 
 export type PromptTarget = 'new' | string
+
+/** Sessão escolhida depois que a lista muda: a escolha fica enquanto valer; trocar de projeto volta à primeira aberta. */
+export function nextTarget(current: PromptTarget, sessionIds: string[], projectChanged: boolean): PromptTarget {
+  if (!projectChanged && (current === 'new' || sessionIds.includes(current))) return current
+  return sessionIds[0] ?? 'new'
+}
 
 interface Props {
   /** Nota do vault (Implementar com Claude) ou comentários de um PR. */
@@ -69,7 +77,8 @@ export function buildPrompt(note: VaultNote, mode: Mode, attachNote: boolean, ma
   if (attachNote) {
     parts.push(`Conteúdo ${fromProject ? 'do arquivo' : 'da nota'}:\n---\n${note.body.trim()}\n---`)
   }
-  return parts.join('\n\n')
+  // Colado no terminal: um ESC na nota fecharia o bracketed paste.
+  return stripControl(parts.join('\n\n'))
 }
 
 /** Chave do histórico de prompts: caminho da nota no vault; docs do projeto têm chave própria (não colidem com o vault). */
@@ -89,9 +98,26 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
   const [agent, setAgent] = useState('')
   const [agentHow, setAgentHow] = useState<AgentHow>('session')
   const note = source.kind === 'note' ? source.note : null
+  /** Spec do vault: undefined = conferindo; null = nota comum. */
+  const specPath = source.kind === 'note' && source.origin !== 'project' ? source.note.path : null
+  const [spec, setSpec] = useState<FeatureDetail | null | undefined>(specPath ? undefined : null)
+  useEffect(() => {
+    if (!specPath) return
+    let alive = true
+    void window.cockpit.sdd.spec(specPath).then(
+      (s) => alive && setSpec(s),
+      () => alive && setSpec(null)
+    )
+    return () => {
+      alive = false
+    }
+  }, [specPath])
+  // Specs antigas não têm registro de aprovação: seguem como nota comum, com aviso.
+  const approved = Boolean(spec && !spec.legacy && spec.canImplement)
+  const blocked = spec === undefined || Boolean(spec && !spec.legacy && !spec.canImplement)
   const generated = useMemo(
-    () => (source.kind === 'note' ? buildPrompt(source.note, mode, attachNote, markTasks, source.origin) : buildPrPrompt(source.pr, source.items, mode)),
-    [source, mode, attachNote, markTasks]
+    () => (approved && specPath ? implementSpecPrompt(specPath) : source.kind === 'note' ? buildPrompt(source.note, mode, attachNote, markTasks, source.origin) : buildPrPrompt(source.pr, source.items, mode)),
+    [source, mode, attachNote, markTasks, approved, specPath]
   )
   const [text, setText] = useState(generated)
   const [edited, setEdited] = useState(false)
@@ -128,17 +154,28 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
     }
   }, [projectId])
 
+  // Spec aprovada vai para o orquestrador, numa sessão só dele.
+  useEffect(() => {
+    if (!approved || !agents.some((a) => a.name === ORCHESTRATOR_AGENT)) return
+    setAgent(ORCHESTRATOR_AGENT)
+    setAgentHow('session')
+    setTarget('new')
+  }, [approved, agents])
+
   // Sessão já aberta não troca de agente: só dá para mencionar.
   const how: AgentHow = target === 'new' ? agentHow : 'mention'
 
-  // Ao trocar de projeto, a sessão volta para a primeira disponível (ou nova).
+  // A lista muda a cada aviso de estado do Claude; isso não pode desfazer a escolha.
+  const targetProject = useRef(projectId)
   useEffect(() => {
-    const list = sessionsByProject[projectId] ?? []
-    setTarget((t) => (t !== 'new' && list.some((s) => s.sessionId === t) ? t : (list[0]?.sessionId ?? 'new')))
+    const ids = (sessionsByProject[projectId] ?? []).map((x) => x.sessionId)
+    const changed = targetProject.current !== projectId
+    targetProject.current = projectId
+    setTarget((t) => nextTarget(t, ids, changed))
   }, [projectId, sessionsByProject])
 
   const send = (): void => {
-    if (!projectId || !text.trim()) return
+    if (!projectId || !text.trim() || blocked) return
     if (historyKey) void window.cockpit.prompts.save(historyKey, { ts: Date.now(), projectId, text })
     const chosen = agent || null
     if (chosen && how === 'session') onSend(projectId, target, text, openReview, chosen)
@@ -181,6 +218,14 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
         </div>
 
         <div className="modal-body">
+          {spec && !spec.legacy && !spec.canImplement && (
+            <p className="sdd-box warn" role="alert">
+              {spec.changedAfterApproval
+                ? 'Esta spec mudou depois da aprovação. Aprove de novo na tela Features antes de implementar.'
+                : 'Esta spec ainda não foi aprovada. Aprove na tela Features antes de implementar.'}
+            </p>
+          )}
+          {spec?.legacy && <p className="sdd-box muted">Planejamento no formato antigo: não há aprovação registrada.</p>}
           <div className="prompt-choices">
             <label className="field">
               <span className="label">Projeto</span>
@@ -253,17 +298,19 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
                 </div>
               </div>
             )}
-            <div className="field">
-              <span className="label">Modo</span>
-              <div className="seg" role="radiogroup" aria-label="Modo">
-                <button type="button" role="radio" aria-checked={mode === 'plan'} className={mode === 'plan' ? 'on' : ''} onClick={() => setMode('plan')}>
-                  Planejar antes
-                </button>
-                <button type="button" role="radio" aria-checked={mode === 'direct'} className={mode === 'direct' ? 'on' : ''} onClick={() => setMode('direct')}>
-                  Implementar direto
-                </button>
+            {!approved && (
+              <div className="field">
+                <span className="label">Modo</span>
+                <div className="seg" role="radiogroup" aria-label="Modo">
+                  <button type="button" role="radio" aria-checked={mode === 'plan'} className={mode === 'plan' ? 'on' : ''} onClick={() => setMode('plan')}>
+                    Planejar antes
+                  </button>
+                  <button type="button" role="radio" aria-checked={mode === 'direct'} className={mode === 'direct' ? 'on' : ''} onClick={() => setMode('direct')}>
+                    Implementar direto
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           <label className="field">
@@ -296,7 +343,7 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
           </label>
 
           <div className="prompt-options">
-            {note && (
+            {note && !approved && (
               <>
                 <label>
                   <input type="checkbox" checked={attachNote} onChange={(e) => setAttachNote(e.target.checked)} />
@@ -349,7 +396,7 @@ export function PromptDialog({ source, projects, defaultProjectId, sessionsByPro
           <button type="button" className="btn" onClick={onClose}>
             Cancelar
           </button>
-          <button type="button" className="btn btn-primary" disabled={!projectId || !text.trim()} onClick={send}>
+          <button type="button" className="btn btn-primary" disabled={!projectId || !text.trim() || blocked} onClick={send}>
             Enviar para o Claude
           </button>
         </div>

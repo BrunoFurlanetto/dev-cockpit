@@ -23,10 +23,22 @@ test('agente com nome inválido é descartado; shell nunca tem agente', () => {
   expect(s?.terminals.proj).toEqual([{ kind: 'claude', sessionId: SID, hadPrompt: false }, { kind: 'shell' }])
 })
 
+test('entrevista do quadro volta como quadro; valor desconhecido é descartado', () => {
+  const saved = (board: unknown): unknown => sanitizeSession({ openTabs: ['proj'], active: 'proj', terminals: { proj: [{ kind: 'claude', sessionId: SID, hadPrompt: true, board }] }, currentTerminal: {} })?.terminals.proj[0]
+  expect(saved('feature')).toMatchObject({ board: 'feature' })
+  expect(saved('x')).not.toHaveProperty('board')
+})
+
 describe('sanitizeLayout', () => {
   it('mantém vaultMode válido', () => {
     expect(sanitizeLayout({ vaultMode: 'project' }).vaultMode).toBe('project')
     expect(sanitizeLayout({ vaultMode: 'vault' }).vaultMode).toBe('vault')
+  })
+
+  it('guarda "em andamento" escondido só quando é true', () => {
+    expect(sanitizeLayout({ featuresProgressHidden: true }).featuresProgressHidden).toBe(true)
+    expect('featuresProgressHidden' in sanitizeLayout({ featuresProgressHidden: 'sim' })).toBe(false)
+    expect('featuresProgressHidden' in sanitizeLayout({})).toBe(false)
   })
 
   it('descarta vaultMode inválido', () => {

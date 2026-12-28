@@ -51,6 +51,8 @@ interface StateSchema {
   doneLog: DoneLogItem[]
   /** "Onde parei" por projeto. */
   resumeNotes: Record<string, ResumeNote>
+  /** Pasta do vault escolhida à mão, por projeto. */
+  vaultLinks: Record<string, string>
 }
 
 export interface StoredSshServer {
@@ -80,7 +82,7 @@ let instance: Store<StateSchema> | null = null
 function store(): Store<StateSchema> {
   instance ??= new Store<StateSchema>({
     name: 'state',
-    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null, todos: {}, seenModels: null, modelNoticeSnoozedUntil: 0, sshServers: {}, pomodoro: IDLE_POMODORO, pomodoroLog: [], doneLog: [], resumeNotes: {} }
+    defaults: { session: null, window: null, pinned: [], lastOpened: {}, layouts: {}, time: {}, customCommands: {}, promptHistory: {}, browser: null, todos: {}, seenModels: null, modelNoticeSnoozedUntil: 0, sshServers: {}, pomodoro: IDLE_POMODORO, pomodoroLog: [], doneLog: [], resumeNotes: {}, vaultLinks: {} }
   })
   return instance
 }
@@ -148,6 +150,7 @@ export function sanitizeSession(input: unknown): SavedSession | null {
             out.hadPrompt = Boolean(t.hadPrompt)
           }
           if (t.kind === 'claude' && isAgentName(t.agent)) out.agent = t.agent
+          if (out.sessionId && (t.board === 'project' || t.board === 'feature')) out.board = t.board
           return out
         })
     }
@@ -206,7 +209,8 @@ export function sanitizeLayout(input: unknown): PanelLayout {
     vaultCollapsed: Boolean(raw.vaultCollapsed),
     dockerCollapsed: Boolean(raw.dockerCollapsed),
     ...(raw.bottomTab === 'docker' || raw.bottomTab === 'todo' ? { bottomTab: raw.bottomTab } : {}),
-    ...(raw.vaultMode === 'vault' || raw.vaultMode === 'project' ? { vaultMode: raw.vaultMode } : {})
+    ...(raw.vaultMode === 'vault' || raw.vaultMode === 'project' ? { vaultMode: raw.vaultMode } : {}),
+    ...(raw.featuresProgressHidden === true ? { featuresProgressHidden: true } : {})
   }
 }
 
@@ -396,6 +400,20 @@ export function setResumeNote(projectId: unknown, text: unknown): Record<string,
   const next = !clean ? rest : { ...rest, [projectId]: current?.text === clean ? current : { text: clean, ts: Date.now() } }
   store().set('resumeNotes', next)
   return next
+}
+
+// ---------- Ligação com o vault ----------
+
+export function getVaultLinks(): Record<string, string> {
+  return store().get('vaultLinks')
+}
+
+/** null desfaz a escolha. */
+export function setVaultLink(projectId: string, folder: string | null): void {
+  if (!isId(projectId)) return
+  const { [projectId]: _old, ...rest } = getVaultLinks()
+  void _old
+  store().set('vaultLinks', folder ? { ...rest, [projectId]: folder } : rest)
 }
 
 export function todoCounts(): Record<string, number> {

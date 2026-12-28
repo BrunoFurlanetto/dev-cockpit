@@ -15,6 +15,7 @@ import {
   type TodosChange
 } from '@shared/ipc'
 import type { PomodoroState } from '@shared/pomodoro'
+import type { ClaudeLimits } from '@shared/limits'
 
 function subscribe<T extends unknown[]>(channel: string, cb: (...args: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, ...args: unknown[]): void => cb(...(args as T))
@@ -37,7 +38,9 @@ const api: CockpitApi = {
     clone: (link) => ipcRenderer.invoke(IPC.projectsClone, link),
     cancelClone: () => ipcRenderer.send(IPC.projectsCloneCancel),
     onCloneProgress: (cb) => subscribe<[CloneProgress]>(IPC.projectsCloneProgress, cb),
-    createRepo: (name, isPrivate) => ipcRenderer.invoke(IPC.projectsCreateRepo, name, isPrivate)
+    createRepo: (name, isPrivate) => ipcRenderer.invoke(IPC.projectsCreateRepo, name, isPrivate),
+    createLocal: (name) => ipcRenderer.invoke(IPC.projectsCreateLocal, name),
+    alerts: () => ipcRenderer.invoke(IPC.projectsAlerts)
   },
   pty: {
     create: (opts) => ipcRenderer.invoke(IPC.ptyCreate, opts),
@@ -110,7 +113,27 @@ const api: CockpitApi = {
   },
   claude: {
     states: () => ipcRenderer.invoke(IPC.claudeStates),
-    onState: (cb) => subscribe<[ClaudeSessionState]>(IPC.claudeState, cb)
+    onState: (cb) => subscribe<[ClaudeSessionState]>(IPC.claudeState, cb),
+    board: (id, on) => ipcRenderer.invoke(IPC.claudeBoard, id, on),
+    answer: (id, askId, answers, log) => ipcRenderer.invoke(IPC.claudeAnswer, id, askId, answers, log),
+    limits: () => ipcRenderer.invoke(IPC.claudeLimits),
+    onLimits: (cb) => subscribe<[ClaudeLimits]>(IPC.claudeLimitsChanged, cb)
+  },
+  sdd: {
+    link: (id, folder) => ipcRenderer.invoke(IPC.sddLink, id, folder),
+    features: (id) => ipcRenderer.invoke(IPC.sddFeatures, id),
+    feature: (id, path) => ipcRenderer.invoke(IPC.sddFeature, id, path),
+    spec: (path) => ipcRenderer.invoke(IPC.sddSpec, path),
+    approve: (id, path, hash) => ipcRenderer.invoke(IPC.sddApprove, id, path, hash),
+    draft: (id) => ipcRenderer.invoke(IPC.sddDraft, id),
+    setup: (id) => ipcRenderer.invoke(IPC.sddSetup, id)
+  },
+  security: {
+    get: (id) => ipcRenderer.invoke(IPC.securityGet, id),
+    test: (id) => ipcRenderer.invoke(IPC.securityTest, id),
+    scan: (id) => ipcRenderer.invoke(IPC.securityScan, id),
+    mark: (id, findingId, status) => ipcRenderer.invoke(IPC.securityMark, id, findingId, status),
+    onChanged: (cb) => subscribe<[]>(IPC.securityChanged, cb)
   },
   notify: {
     show: (n) => ipcRenderer.send(IPC.notifyShow, n),

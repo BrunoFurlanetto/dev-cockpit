@@ -22,6 +22,8 @@ import { TitleBar, TODAY } from './components/TitleBar'
 import { Setup, type Section } from './components/Setup'
 import { Home } from './components/Home'
 import { CloneDialog } from './components/CloneDialog'
+import type { ProjectAlerts } from '@shared/sdd'
+import { NewProjectDialog } from './components/NewProjectDialog'
 import { CreateRepoDialog } from './components/CreateRepoDialog'
 import { ProjectView, type ClaudeTab } from './components/ProjectView'
 import type { PromptSource } from './prPrompt'
@@ -177,6 +179,8 @@ export function App(): React.JSX.Element {
   const [noteDialog, setNoteDialog] = useState<{ projectId: string; closing: boolean } | null>(null)
   const [cloneOpen, setCloneOpen] = useState(false)
   const [createRepoOpen, setCreateRepoOpen] = useState(false)
+  const [newProjectOpen, setNewProjectOpen] = useState(false)
+  const [alerts, setAlerts] = useState<Record<string, ProjectAlerts>>({})
   const [toast, setToast] = useState<string | null>(null)
   const [docker, setDocker] = useState<DockerSummary | null>(null)
   const [vaultIndex, setVaultIndex] = useState<VaultIndex | null>(null)
@@ -199,6 +203,17 @@ export function App(): React.JSX.Element {
       void window.cockpit.vault.index().then(setVaultIndex)
     })
   }, [])
+
+  const loadAlerts = useCallback(() => {
+    void window.cockpit.projects.alerts().then(setAlerts, () => undefined)
+  }, [])
+  // Vários arquivos mudam em sequência quando os agentes trabalham.
+  useEffect(() => {
+    if (!projects) return
+    const t = setTimeout(loadAlerts, 1000)
+    return () => clearTimeout(t)
+  }, [projects, vaultChange, loadAlerts])
+  useEffect(() => window.cockpit.security.onChanged(loadAlerts), [loadAlerts])
 
   useEffect(() => {
     void window.cockpit.resumeNotes.get().then(setResumeNotes)
@@ -360,6 +375,24 @@ export function App(): React.JSX.Element {
     if (!p) return
     setSettingsOpen(false)
     openProject(p)
+  }
+
+  const openView = (p: ProjectInfo, view: 'features' | 'security' | 'project'): void => {
+    openProject(p)
+    sendRequest(p.id, { type: 'view', view })
+  }
+
+  const onProjectCreated = async (id: string): Promise<void> => {
+    setNewProjectOpen(false)
+    const list = await window.cockpit.projects.list()
+    setProjects(list)
+    const p = list.find((x) => x.id === id)
+    if (!p) return
+    setSettingsOpen(false)
+    // Sem a sessão automática: a entrevista abre a própria.
+    restoreInfo.current[id] = { terminals: [] }
+    openProject(p)
+    sendRequest(id, { type: 'newProject' })
   }
 
   // Fechar passa pelo diálogo "onde parei", que também confirma o fim das sessões.
@@ -619,6 +652,8 @@ export function App(): React.JSX.Element {
       action('shell', 'Novo PowerShell', () => sendRequest(ap.id, { type: 'shell' }), undefined, 'terminal pwsh shell')
       action('panels', 'Mostrar/esconder Vault e Docker', () => sendRequest(ap.id, { type: 'togglePanels' }), undefined, 'painéis layout')
       action('review', 'Revisão do git', () => sendRequest(ap.id, { type: 'openReview' }), formatCombo(shortcuts.review), 'commit diff alterações')
+      action('features', 'Features do projeto', () => sendRequest(ap.id, { type: 'view', view: 'features' }), undefined, 'specs aprovar critérios sdd')
+      action('security', 'Segurança do projeto', () => sendRequest(ap.id, { type: 'view', view: 'security' }), undefined, 'segredos vulnerabilidades gitleaks proteção')
       action(
         'pin',
         pinned.includes(ap.id) ? `Desafixar ${ap.name}` : `Fixar ${ap.name}`,
@@ -658,6 +693,7 @@ export function App(): React.JSX.Element {
     action('browser', 'Abrir janela do navegador', () => window.cockpit.browser.open(), formatCombo(shortcuts.browser), 'browser chrome web')
     action('refresh', 'Atualizar lista de projetos', () => void loadProjects(), undefined, 'recarregar pasta')
     action('clone', 'Clonar projeto do GitHub', () => setCloneOpen(true), undefined, 'git clone repositório baixar link')
+    action('new-project', 'Novo projeto (entrevista com o Claude)', () => setNewProjectOpen(true), undefined, 'criar começar planejar')
     action('create-repo', 'Novo repositório no GitHub', () => setCreateRepoOpen(true), undefined, 'criar novo repositório projeto github repo')
     action('settings', 'Configurações', () => setSettingsOpen(true), formatCombo(shortcuts.settings), 'pastas acento vault atalhos fonte')
   }
@@ -726,7 +762,10 @@ export function App(): React.JSX.Element {
                 docker={docker}
                 vault={vaultSummary}
                 active={!showSetup && active === 'home'}
+                alerts={alerts}
                 onOpen={openProject}
+                onOpenView={openView}
+                onNewProject={() => setNewProjectOpen(true)}
                 onTogglePin={togglePin}
                 onSettings={() => setSettingsOpen(true)}
                 onRefresh={() => void loadProjects()}
@@ -766,6 +805,8 @@ export function App(): React.JSX.Element {
                   claudeStates={claudeStates}
                   onClaudeTabs={(tabs) => setClaudeTabs((m) => ({ ...m, [p.id]: tabs }))}
                   onImplement={(note, origin) => setPrompt({ source: { kind: 'note', note, origin }, projectId: p.id })}
+                  alerts={alerts[p.id]}
+                  onAlertsChanged={loadAlerts}
                   onSendPr={(pr, items) => setPrompt({ source: { kind: 'pr', pr, items }, projectId: p.id })}
                   shortcuts={shortcuts}
                   terminalFont={{ family: config.terminalFontFamily, size: config.terminalFontSize }}
@@ -820,6 +861,10 @@ export function App(): React.JSX.Element {
         {cloneOpen && config && <CloneDialog projectsDir={config.projectsDir} onCloned={(id) => void onCloned(id)} onClose={() => setCloneOpen(false)} />}
         {createRepoOpen && config && (
           <CreateRepoDialog projectsDir={config.projectsDir} onCreated={(id) => void onCloned(id)} onClose={() => setCreateRepoOpen(false)} />
+        )}
+
+        {newProjectOpen && config && (
+          <NewProjectDialog projectsDir={config.projectsDir} onCreated={(id) => void onProjectCreated(id)} onClose={() => setNewProjectOpen(false)} />
         )}
 
         {paletteOpen && (

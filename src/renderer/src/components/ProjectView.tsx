@@ -8,6 +8,7 @@ import {
   type ProjectCommand,
   type ProjectInfo,
   type SavedTerminal,
+  type BoardKind,
   type SessionKind,
   type VaultChange,
   type VaultIndex,
@@ -20,7 +21,15 @@ import {
   type AgentInfo
 } from '@shared/ipc'
 import { agentMention } from '@shared/agents'
-import { ChevronIcon, CloseIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon, PrIcon } from './Icons'
+import type { ProjectAlerts } from '@shared/sdd'
+import { PLANNER_AGENT } from '@shared/sdd'
+import { adjustSpecPrompt, closeFeaturePrompt, fixFindingPrompt, newProjectPrompt, PLAN_FEATURE_PROMPT, FIRST_FEATURE_PROMPT, RESUME_FEATURE_PROMPT, RESUME_PROJECT_PROMPT, SAVE_DRAFT_PROMPT } from '../sddPrompts'
+import { FeaturesView } from './FeaturesView'
+import { SecurityView } from './SecurityView'
+import { NewProjectView } from './NewProjectView'
+import { PlanFeatureView } from './PlanFeatureView'
+import type { BoardProps } from './InterviewBoard'
+import { ChevronIcon, CloseIcon, DraftIcon, FeaturesIcon, ShieldIcon, DockerIcon, GitIcon, GlobeIcon, SidePanelIcon, TerminalIcon, VaultIcon, PrIcon } from './Icons'
 import { TerminalPane } from './TerminalPane'
 import { DockerPanel } from './DockerPanel'
 import { CommandStrip, type CommandState } from './CommandStrip'
@@ -33,10 +42,17 @@ import { finalizeReducer, runFinalizeExit, FINALIZE_CLOSE_DELAY_MS, type Finaliz
 import { formatCombo, type ShortcutMap } from '@shared/shortcuts'
 import { Toast } from './Toast'
 import { promptRoute } from '../promptRoute'
+import { chatSessionKey } from '../chatSession'
 import type { ProjectRequest } from '../requests'
+
+type ViewMode = 'workspace' | 'review' | 'prs' | 'features' | 'security' | 'project' | 'planning'
 
 /** Marca de direção esquerda→direita (para textos cortados com direction: rtl). */
 const LRM = String.fromCharCode(0x200e)
+
+/** Entrevistas: o quadro ocupa a tela e o terminal só aparece se você pedir. */
+const isBoardView = (v: ViewMode): boolean => v === 'project' || v === 'planning'
+const isSddView = (v: ViewMode): boolean => v === 'features' || v === 'security' || isBoardView(v)
 
 interface Session {
   key: number
@@ -67,6 +83,8 @@ interface Session {
   obsidian?: 'checking' | 'waiting'
   /** Agente da sessão inteira (`--agent`). */
   agent?: string
+  /** Entrevista respondida no quadro. */
+  board?: BoardKind
   /** Muda para devolver o foco ao terminal. */
   focusNonce?: number
 }
@@ -105,6 +123,9 @@ interface Props {
   /** Sessões do Claude desta aba de projeto (para o modal de prompt e os avisos). */
   onClaudeTabs: (tabs: ClaudeTab[]) => void
   onImplement: (note: VaultNote, origin: VaultMode) => void
+  /** O que espera por você neste projeto (selos da barra lateral). */
+  alerts?: ProjectAlerts
+  onAlertsChanged: () => void
   /** Comentários de PR marcados para o Claude (abre o modal de prompt). */
   onSendPr: (pr: PullRequestDetail, items: PrSendItem[]) => void
   /** Branch e nº de arquivos alterados (rodapé). */
@@ -154,13 +175,24 @@ export function ProjectView(props: Props): React.JSX.Element {
     claudeStates,
     onClaudeTabs,
     onImplement,
+    alerts,
+    onAlertsChanged,
     onSendPr,
     onGitChange,
     shortcuts,
     terminalFont,
     finalizeMessage
   } = props
-  const [viewMode, setViewMode] = useState<'workspace' | 'review' | 'prs'>('workspace')
+  const [viewMode, setViewMode] = useState<ViewMode>('workspace')
+  const sddMode = isSddView(viewMode)
+  /** Terminal aberto ao lado do quadro da entrevista. */
+  const [boardTerminal, setBoardTerminal] = useState(false)
+  const chatHidden = isBoardView(viewMode) && !boardTerminal
+  /** Terminal ou comando novo não aparece ao lado das telas SDD: volta à área de trabalho. */
+  const leaveChat = useCallback(() => setViewMode((m) => (isSddView(m) ? 'workspace' : m)), [])
+  /** Topo da coluna do terminal nas telas SDD (detalhe do achado, notas da spec). */
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
+  const toggleView = (v: ViewMode) => (): void => setViewMode((m) => (m === v ? 'workspace' : v))
   // Badge de PRs: uma consulta leve da lista ao abrir o projeto; depois segue o painel.
   const [prCount, setPrCount] = useState<number | null>(null)
   useEffect(() => {
@@ -186,7 +218,8 @@ export function ProjectView(props: Props): React.JSX.Element {
       continueConversation: false,
       claudeSessionId: t.kind === 'claude' ? t.sessionId : undefined,
       hadPrompt: t.kind === 'claude' ? Boolean(t.hadPrompt) : undefined,
-      agent: t.kind === 'claude' ? t.agent : undefined
+      agent: t.kind === 'claude' ? t.agent : undefined,
+      board: t.kind === 'claude' ? t.board : undefined
     }))
   )
   const [current, setCurrent] = useState<number | null>(() => {
@@ -229,20 +262,23 @@ export function ProjectView(props: Props): React.JSX.Element {
   )
 
   const addSession = useCallback(
-    (kind: SessionKind, pendingPrompt?: string, reviewArm?: 'armed', agent?: string) => {
+    (kind: SessionKind, pendingPrompt?: string, reviewArm?: 'armed', agent?: string, board?: BoardKind) => {
       const key = nextKey.current++
-      if (kind !== 'claude') agent = undefined
+      if (kind !== 'claude') {
+        agent = undefined
+        leaveChat()
+      }
       const title = kind === 'claude' ? claudeTitle(project.name, agent) : 'pwsh'
       const claudeSessionId = kind === 'claude' ? crypto.randomUUID() : undefined
       const obsidian = kind === 'claude' ? ('checking' as const) : undefined
       setSessions((s) => [
         ...s,
-        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt, reviewArm, obsidian, agent }
+        { key, kind, title, cwd: project.path, exited: false, pending: false, continueConversation: false, claudeSessionId, pendingPrompt, reviewArm, obsidian, agent, board }
       ])
       setCurrent(key)
       if (obsidian) gateObsidian(key)
     },
-    [project.name, project.path, gateObsidian]
+    [project.name, project.path, gateObsidian, leaveChat]
   )
 
   // ---------- Seletor de agente ----------
@@ -308,10 +344,12 @@ export function ProjectView(props: Props): React.JSX.Element {
         })
       }
       if (st?.ready || s.kind === 'shell') send()
+      // Com o terminal escondido, colar às cegas poderia responder a um aviso (confiar na pasta) sem você ver.
+      else if (s.board && chatHidden) continue
       else timers.push(setTimeout(send, READY_FALLBACK_MS))
     }
     return () => timers.forEach(clearTimeout)
-  }, [sessions, claudeStates])
+  }, [sessions, claudeStates, chatHidden])
 
   // "Abrir revisão no final": armado → trabalhando → terminou = abre a revisão.
   useEffect(() => {
@@ -381,10 +419,12 @@ export function ProjectView(props: Props): React.JSX.Element {
 
 
   /** Sessão do Claude que recebe o "pedir ajuste": a atual, senão a primeira aberta. */
+  /** Aba à vista: ao lado das telas SDD só aparecem conversas do Claude. */
+  const shownKey = sddMode ? chatSessionKey(sessions, current) : current
   const adjustSession = (): Session | undefined => {
     // Inclui abas aguardando o Obsidian: o prompt fica guardado até o pty nascer.
     const alive = sessions.filter((s) => s.kind === 'claude' && !s.exited && !s.pending && (s.ptyId || s.obsidian))
-    return alive.find((s) => s.key === current) ?? alive[0]
+    return alive.find((s) => s.key === shownKey) ?? alive[0]
   }
 
   /** Guarda o prompt na aba; o efeito de pendingPrompt cola quando o Claude estiver pronto. */
@@ -399,6 +439,77 @@ export function ProjectView(props: Props): React.JSX.Element {
     if (route === 'paste' && s?.ptyId) pasteAndSubmit(s.ptyId, text)
     else if (route === 'queue' && s) queuePrompt(s.key, text)
     else addSession('claude', text)
+  }
+
+  // ---------- Quadro da entrevista ----------
+
+  const boardKind: BoardKind = viewMode === 'planning' ? 'feature' : 'project'
+  const boardChats = sessions.filter((s) => s.kind === 'claude' && s.board === boardKind && s.claudeSessionId)
+  const boardSession = boardChats.filter((s) => !s.exited).at(-1) ?? boardChats.at(-1)
+
+  // Perguntas vão para o quadro, menos enquanto você responde pelo terminal ao lado dele.
+  const boardIds = sessions.flatMap((s) => (s.board && s.claudeSessionId ? [s.claudeSessionId] : [])).join(' ')
+  const boardAsks = !(isBoardView(viewMode) && boardTerminal)
+  useEffect(() => {
+    for (const id of boardIds.split(' ')) if (id) void window.cockpit.claude.board(id, boardAsks)
+  }, [boardIds, boardAsks])
+
+  const startPrompt = boardKind === 'feature' ? PLAN_FEATURE_PROMPT : newProjectPrompt(project.name)
+  const resumePrompt = boardKind === 'feature' ? RESUME_FEATURE_PROMPT : RESUME_PROJECT_PROMPT
+  /** Reabre a conversa desta aba e pede para seguir de onde parou. */
+  const continueBoard = (): void => {
+    const s = boardSession
+    if (!s) return
+    const talked = Boolean(s.hadPrompt)
+    // Chave nova: o terminal antigo desta aba já terminou.
+    const key = nextKey.current++
+    setSessions((list) =>
+      list.map((x) =>
+        x.key === s.key
+          ? { ...x, key, ptyId: undefined, pending: false, exited: false, resume: talked, claudeSessionId: talked ? x.claudeSessionId : crypto.randomUUID(), pendingPrompt: talked ? resumePrompt : startPrompt, obsidian: 'checking' as const }
+          : x
+      )
+    )
+    setCurrent(key)
+    gateObsidian(key)
+  }
+  const boardProps: BoardProps = {
+    chat: boardSession?.claudeSessionId
+      ? { sessionId: boardSession.claudeSessionId, pending: boardSession.pending, exited: boardSession.exited, obsidian: Boolean(boardSession.obsidian), state: claudeStates[boardSession.claudeSessionId] }
+      : null,
+    terminal: boardTerminal,
+    onTerminal: (show) => {
+      if (show && boardSession) setCurrent(boardSession.key)
+      setBoardTerminal(show)
+    },
+    onReply: (text) => boardSession?.ptyId && pasteAndSubmit(boardSession.ptyId, text),
+    onContinue: continueBoard
+  }
+  /** Com pergunta aberta, o pedido vai como resposta dela: texto colado ficaria na fila. */
+  const saveDraft = (): void => {
+    const s = boardSession
+    const ask = s?.claudeSessionId ? claudeStates[s.claudeSessionId]?.ask : null
+    if (s?.claudeSessionId && ask) void window.cockpit.claude.answer(s.claudeSessionId, ask.id, Object.fromEntries(ask.questions.map((q) => [q.question, SAVE_DRAFT_PROMPT])), [])
+    else if (s?.ptyId && !s.exited) pasteAndSubmit(s.ptyId, SAVE_DRAFT_PROMPT)
+  }
+  const openBoard = (kind: BoardKind): void => {
+    setBoardTerminal(false)
+    setViewMode(kind === 'feature' ? 'planning' : 'project')
+  }
+
+  const openNote = (path: string): void => {
+    setViewMode('workspace')
+    setLayout({ rightHidden: false, vaultCollapsed: false, vaultMode: 'vault' })
+    setVaultRequest({ path, nonce: Date.now() })
+  }
+
+  const planFeature = (prompt = PLAN_FEATURE_PROMPT): void => {
+    openBoard('feature')
+    addSession('claude', prompt, undefined, agents.some((a) => a.name === PLANNER_AGENT) ? PLANNER_AGENT : undefined, 'feature')
+  }
+
+  const implementSpec = (path: string): void => {
+    void window.cockpit.vault.note(path).then((note) => note && onImplement(note, 'vault'))
   }
 
   // Informa ao App as abas do Claude deste projeto.
@@ -437,6 +548,7 @@ export function ProjectView(props: Props): React.JSX.Element {
    */
   const runCommand = useCallback(
     (commandId: CommandId, label?: string) => {
+      leaveChat()
       setSessions((list) => {
         const existing = [...list].reverse().find((x) => x.commandId === commandId)
         if (existing && !existing.exited) {
@@ -460,7 +572,7 @@ export function ProjectView(props: Props): React.JSX.Element {
         return [...list, fresh]
       })
     },
-    [project.path]
+    [project.path, leaveChat]
   )
 
   const stopCommand = (commandId: CommandId): void => {
@@ -667,7 +779,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     sessionsCb.current(
       alive.map((s) =>
         s.kind === 'claude' && s.claudeSessionId
-          ? { kind: 'claude' as const, sessionId: s.claudeSessionId, hadPrompt: Boolean(s.hadPrompt), ...(s.agent ? { agent: s.agent } : {}) }
+          ? { kind: 'claude' as const, sessionId: s.claudeSessionId, hadPrompt: Boolean(s.hadPrompt), ...(s.agent ? { agent: s.agent } : {}), ...(s.board ? { board: s.board } : {}) }
           : { kind: s.kind as SavedTerminal['kind'] }
       ),
       Math.max(0, idx)
@@ -754,7 +866,8 @@ export function ProjectView(props: Props): React.JSX.Element {
       ? { flex: `${1 - layout.vaultRatio} 1 0` }
       : { flex: '1 1 0' }
 
-  const currentSession = sessions.find((s) => s.key === current)
+  const currentSession = sessions.find((s) => s.key === shownKey)
+  const currentAsk = currentSession?.claudeSessionId ? claudeStates[currentSession.claudeSessionId]?.ask : null
 
   // ---------- Painel de baixo: Docker / To-do ----------
 
@@ -795,9 +908,14 @@ export function ProjectView(props: Props): React.JSX.Element {
       const c = commands.find((x) => x.id === request.commandId)
       runCommand(request.commandId, c?.label)
     } else if (request.type === 'claude') newClaude()
-    else if (request.type === 'finalize') startFinalize(current)
+    else if (request.type === 'finalize') startFinalize(shownKey)
     else if (request.type === 'shellCommand') addSession('shell', request.text)
     else if (request.type === 'shell') addSession('shell')
+    else if (request.type === 'view') setViewMode(request.view)
+    else if (request.type === 'newProject') {
+      openBoard('project')
+      addSession('claude', newProjectPrompt(project.name), undefined, undefined, 'project')
+    }
     else if (request.type === 'togglePanels') setLayout({ rightHidden: !layout.rightHidden })
     else if (request.type === 'note') {
       setLayout({ rightHidden: false, vaultCollapsed: false })
@@ -823,6 +941,7 @@ export function ProjectView(props: Props): React.JSX.Element {
     } else if (request.type === 'focusSession') {
       const s = sessions.find((x) => x.claudeSessionId === request.sessionId)
       if (s) setCurrent(s.key)
+      if (s?.board) openBoard(s.board)
     }
   }, [request, commands, runCommand, addSession, newClaude, setLayout, layout.rightHidden])
 
@@ -876,6 +995,19 @@ export function ProjectView(props: Props): React.JSX.Element {
           <PrIcon />
           {prCount ? <span className="side-badge">{prCount > 99 ? '99+' : prCount}</span> : null}
         </button>
+        <button className={`side-btn git-btn ${viewMode === 'features' || viewMode === 'planning' ? 'active' : ''}`} aria-label="Features" title="Features" onClick={toggleView('features')}>
+          <FeaturesIcon />
+          {alerts?.waiting ? <span className="side-badge warn">{alerts.waiting}</span> : null}
+        </button>
+        <button className={`side-btn git-btn ${viewMode === 'security' ? 'active' : ''}`} aria-label="Segurança" title="Segurança" onClick={toggleView('security')}>
+          <ShieldIcon />
+          {alerts && alerts.critical + alerts.secrets > 0 ? <span className="side-badge crit">{alerts.critical + alerts.secrets}</span> : null}
+        </button>
+        {(alerts?.draft || viewMode === 'project' || sessions.some((s) => s.board === 'project')) && (
+          <button className={`side-btn ${viewMode === 'project' ? 'active' : ''}`} aria-label="Ficha do projeto novo" title="Ficha do projeto novo" onClick={toggleView('project')}>
+            <DraftIcon />
+          </button>
+        )}
       </aside>
 
       {viewMode === 'review' && (
@@ -898,18 +1030,43 @@ export function ProjectView(props: Props): React.JSX.Element {
           onSendToClaude={(pr, items) => onSendPr(pr, items)}
         />
       )}
+      {viewMode === 'features' && (
+        <FeaturesView
+          project={project}
+          visible={active}
+          vaultChange={vaultChange}
+          slot={slot}
+          progressHidden={Boolean(layout.featuresProgressHidden)}
+          onToggleProgress={() => setLayout({ featuresProgressHidden: !layout.featuresProgressHidden })}
+          onPlan={() => planFeature()}
+          onBoard={sessions.some((s) => s.board === 'feature' && !s.exited) ? () => openBoard('feature') : undefined}
+          onAdjust={(spec, text) => sendAdjust(adjustSpecPrompt(spec, text))}
+          onImplement={implementSpec}
+          onClose={(path) => sendAdjust(closeFeaturePrompt(path))}
+          onNote={openNote}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
+      {viewMode === 'security' && (
+        <SecurityView project={project} visible={active} vaultChange={vaultChange} slot={slot} onFix={(f) => sendAdjust(fixFindingPrompt(f))} onNote={openNote} onChanged={onAlertsChanged} />
+      )}
+      {viewMode === 'project' && (
+        <NewProjectView project={project} visible={active} vaultChange={vaultChange} {...boardProps} onResume={(draft) => addSession('claude', draft ? resumePrompt : startPrompt, undefined, undefined, 'project')} onSave={saveDraft} onPlanFirst={() => planFeature(FIRST_FEATURE_PROMPT)} onNote={openNote} />
+      )}
+      {viewMode === 'planning' && <PlanFeatureView project={project} {...boardProps} onPlan={() => planFeature()} onBack={() => setViewMode('features')} />}
       {/* Fica montada (escondida) durante a revisão e os PRs para manter os terminais vivos. */}
-      <div className={`workspace ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode !== 'workspace'}>
+      <div className={`workspace ${sddMode ? 'beside' : ''} ${dragging ? `dragging-${dragging}` : ''}`} ref={workspaceRef} hidden={viewMode !== 'workspace' && (!sddMode || chatHidden)}>
+        {sddMode && <div className="side-slot" ref={setSlot} />}
         <section className="panel terminal-panel">
           <div className="panel-header">
             <span className="label">Terminal</span>
             <div className="session-tabs" role="tablist">
-              {sessions.map((s) => (
+              {sessions.filter((s) => !sddMode || s.kind === 'claude').map((s) => (
                 <button
                   key={s.key}
                   role="tab"
-                  aria-selected={s.key === current}
-                  className={`session-tab ${s.key === current ? 'active' : ''} ${s.exited ? 'exited' : ''}`}
+                  aria-selected={s.key === shownKey}
+                  className={`session-tab ${s.key === shownKey ? 'active' : ''} ${s.exited ? 'exited' : ''}`}
                   title={s.agent ? `claude · ${project.name} · @${s.agent} (sessão inteira como o agente)` : undefined}
                   onClick={() => setCurrent(s.key)}
                   onAuxClick={(e) => e.button === 1 && closeSession(s.key)}
@@ -972,12 +1129,16 @@ export function ProjectView(props: Props): React.JSX.Element {
                 ))}
               </select>
             )}
-            <button className="new-session" onClick={() => addSession('shell')} title="Novo PowerShell">
-              + pwsh
-            </button>
-            <button className="new-session" onClick={() => setSshOpen(true)} title="Conectar por SSH a um servidor do projeto">
-              ssh
-            </button>
+            {!sddMode && (
+              <>
+                <button className="new-session" onClick={() => addSession('shell')} title="Novo PowerShell">
+                  + pwsh
+                </button>
+                <button className="new-session" onClick={() => setSshOpen(true)} title="Conectar por SSH a um servidor do projeto">
+                  ssh
+                </button>
+              </>
+            )}
             {sshOpen && (
               <SshDialog
                 projectId={project.id}
@@ -1005,7 +1166,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                 ))}
               </select>
             )}
-            {currentSession?.kind === 'claude' && !currentSession.exited && (
+            {!sddMode && currentSession?.kind === 'claude' && !currentSession.exited && (
               <button
                 className="new-session"
                 disabled={!canFinalize(currentSession)}
@@ -1019,41 +1180,58 @@ export function ProjectView(props: Props): React.JSX.Element {
               {LRM}
               {currentSession?.cwd ?? project.path}
             </span>
-            <button
-              className={`icon-btn ${layout.rightHidden ? '' : 'on'}`}
-              aria-label={layout.rightHidden ? 'Mostrar painéis laterais' : 'Esconder painéis laterais'}
-              aria-pressed={!layout.rightHidden}
-              title={layout.rightHidden ? 'Mostrar Vault e Docker' : 'Esconder Vault e Docker'}
-              onClick={() => setLayout({ rightHidden: !layout.rightHidden })}
-            >
-              <SidePanelIcon />
-            </button>
+            {!sddMode && (
+              <button
+                className={`icon-btn ${layout.rightHidden ? '' : 'on'}`}
+                aria-label={layout.rightHidden ? 'Mostrar painéis laterais' : 'Esconder painéis laterais'}
+                aria-pressed={!layout.rightHidden}
+                title={layout.rightHidden ? 'Mostrar Vault e Docker' : 'Esconder Vault e Docker'}
+                onClick={() => setLayout({ rightHidden: !layout.rightHidden })}
+              >
+                <SidePanelIcon />
+              </button>
+            )}
           </div>
 
-          <CommandStrip
-            commands={commands}
-            detected={detected}
-            states={commandStates}
-            onRun={(c) => runCommand(c.id, c.label)}
-            onStop={(c) => stopCommand(c.id)}
-            onAdd={async (label, command) => {
-              const r = await window.cockpit.commands.addCustom(project.id, label, command)
-              setCommands(r.commands)
-              setDetected(r.detected)
-            }}
-            onRemove={(c) => {
-              if (!window.confirm(`Remover o comando "${c.label}"?`)) return
-              void window.cockpit.commands.removeCustom(project.id, c.id).then((r) => {
+          {!sddMode && (
+            <CommandStrip
+              commands={commands}
+              detected={detected}
+              states={commandStates}
+              onRun={(c) => runCommand(c.id, c.label)}
+              onStop={(c) => stopCommand(c.id)}
+              onAdd={async (label, command) => {
+                const r = await window.cockpit.commands.addCustom(project.id, label, command)
                 setCommands(r.commands)
                 setDetected(r.detected)
-              })
-            }}
-          />
+              }}
+              onRemove={(c) => {
+                if (!window.confirm(`Remover o comando "${c.label}"?`)) return
+                void window.cockpit.commands.removeCustom(project.id, c.id).then((r) => {
+                  setCommands(r.commands)
+                  setDetected(r.detected)
+                })
+              }}
+            />
+          )}
 
+          {currentSession?.board && !currentSession.exited && !isBoardView(viewMode) && (
+            <div className="board-notice" role="status">
+              <span>{currentAsk ? 'O Claude fez uma pergunta no quadro da entrevista.' : 'Esta conversa é respondida no quadro da entrevista.'}</span>
+              <button className="btn btn-primary" onClick={() => openBoard(currentSession.board!)}>
+                {currentAsk ? 'Responder no quadro' : 'Abrir quadro'}
+              </button>
+              {currentAsk && (
+                <button className="btn" onClick={() => void window.cockpit.claude.answer(currentSession.claudeSessionId!, currentAsk.id, null, [])}>
+                  Responder aqui
+                </button>
+              )}
+            </div>
+          )}
           <div className="terminal-stack">
             {sessions.map((s) =>
               s.pending ? (
-                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === current)}>
+                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === shownKey)}>
                   <span className="label" style={{ color: 'var(--accent)' }}>
                     Sessão do Claude restaurada
                   </span>
@@ -1115,7 +1293,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                   )}
                 </div>
               ) : s.obsidian === 'waiting' ? (
-                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === current)}>
+                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === shownKey)}>
                   <span className="label" style={{ color: 'var(--accent)' }}>
                     aguardando Obsidian…
                   </span>
@@ -1127,7 +1305,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                   </div>
                 </div>
               ) : s.obsidian === 'checking' ? (
-                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === current)} />
+                <div key={s.key} className="terminal-resume" hidden={!(active && s.key === shownKey)} />
               ) : (
                 <TerminalPane
                   key={s.key}
@@ -1142,7 +1320,7 @@ export function ProjectView(props: Props): React.JSX.Element {
                   accent={accent}
                   fontFamily={terminalFont.family}
                   fontSize={terminalFont.size}
-                  visible={active && s.key === current}
+                  visible={active && s.key === shownKey}
                   onCreated={(info) => update(s.key, { title: info.title, cwd: info.cwd, ptyId: info.id })}
                   onExit={() => {
                     update(s.key, { exited: true })
@@ -1153,16 +1331,18 @@ export function ProjectView(props: Props): React.JSX.Element {
                 />
               )
             )}
-            {sessions.length === 0 && (
+            {!currentSession && (sddMode || sessions.length === 0) && (
               <div className="terminal-empty">
-                <span>Nenhuma sessão aberta.</span>
+                <span>{sddMode ? 'Nenhuma conversa aberta.' : 'Nenhuma sessão aberta.'}</span>
                 <div className="row">
                   <button className="btn" onClick={newClaude}>
                     nova sessão do Claude
                   </button>
-                  <button className="btn" onClick={() => addSession('shell')}>
-                    novo PowerShell
-                  </button>
+                  {!sddMode && (
+                    <button className="btn" onClick={() => addSession('shell')}>
+                      novo PowerShell
+                    </button>
+                  )}
                 </div>
               </div>
             )}

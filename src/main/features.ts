@@ -5,7 +5,7 @@ import type { ProjectInfo } from '@shared/ipc'
 import type { ActionResult, Criterion, FeatureDetail, FeatureList, FeatureSummary, ProjectAlerts, ProjectDraft, VaultLink } from '@shared/sdd'
 import { parseDraft } from './draftCore'
 import { criticalCount } from './securityCore'
-import { coverText, featureSteps, findSpecs, headline, looseName, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, usesStage, vaultPathFrom, type Coverage, type SpecFile, type SpecState, type Stage } from './specCore'
+import { coverText, featureSteps, findSpecs, headline, looseName, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, stagesOf, usesStage, vaultPathFrom, type Coverage, type SpecFile, type SpecState, type Stage } from './specCore'
 import { getVaultLinks, setVaultLink } from './state'
 import { pythonCommands, runTool } from './tool'
 import { getVaultSummary, notePaths, notesUnder, readRawNote } from './vault'
@@ -86,7 +86,8 @@ const noBom = (s: string): string => s.replace(/^\uFEFF/, '')
 
 export function loadSpecs(folder: string): Loaded[] {
   const notes = new Map(notesUnder(folder).map((n) => [n.path.toLowerCase(), { path: n.path, raw: noBom(n.raw) }]))
-  const files = [...notes.values()].map((n) => ({ path: n.path, tipo: rawFrontmatter(n.raw)['tipo'] ?? '' }))
+  const siblings = [...notes.values()]
+  const files = siblings.map((n) => ({ path: n.path, tipo: rawFrontmatter(n.raw)['tipo'] ?? '' }))
   return findSpecs(folder, files).map((f) => {
     const raw = notes.get(f.path.toLowerCase())!.raw
     const cov = notes.get(sidePath(f.path, 'cobertura').toLowerCase())
@@ -103,7 +104,7 @@ export function loadSpecs(folder: string): Loaded[] {
       securityPath: sec?.path ?? null,
       stage: stage ? parseStage(rawFrontmatter(stage.raw)) : null,
       stagePath: stage?.path ?? null,
-      criteria: mergeCriteria(raw, coverage)
+      criteria: mergeCriteria(raw, coverage, stagesOf(f.path, siblings))
     }
   })
 }

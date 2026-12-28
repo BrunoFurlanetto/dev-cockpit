@@ -248,6 +248,8 @@ export interface Coverage {
 
 function resultOf(v: string): CriterionResult {
   const s = v.toLowerCase()
+  // Passar em outra etapa não vale para este commit; falhar continua à vista.
+  if (s.startsWith('outra etapa')) return s.includes('falhou') ? 'failed' : 'other'
   if (s.startsWith('passou')) return 'passed'
   if (s.startsWith('falhou')) return 'failed'
   if (s.startsWith('falta')) return 'missing'
@@ -266,19 +268,38 @@ export function parseCoverage(body: string, fm: Record<string, string>): Coverag
   return { commit: fm['commit'] || null, rows, warnings }
 }
 
-const WORST: CriterionResult[] = ['failed', 'missing', 'todo', 'manual', 'passed']
+const WORST: CriterionResult[] = ['failed', 'missing', 'todo', 'other', 'manual', 'passed']
 
-export function mergeCriteria(body: string, cov: Coverage | null): Criterion[] {
+const hasTest = (r: Coverage['rows'][number]): boolean => r.test !== '' && r.test !== '—'
+
+/** Critério → etapa, das notas `<slug>-etapa-N.md` ao lado da spec (seção "CAs desta etapa"). */
+export function stagesOf(specPath: string, notes: { path: string; raw: string }[]): Record<string, number> {
+  const prefix = `${specPath.replace(/\.md$/i, '')}-etapa-`.toLowerCase()
+  const out: Record<string, number> = {}
+  for (const n of notes) {
+    const path = n.path.toLowerCase()
+    const num = path.startsWith(prefix) ? path.slice(prefix.length).match(/^(\d+)\.md$/)?.[1] : undefined
+    if (num) for (const id of (section(n.raw, 'cas desta etapa') ?? []).join('\n').match(/CA-\d+/g) ?? []) out[id] = Number(num)
+  }
+  return out
+}
+
+export function mergeCriteria(body: string, cov: Coverage | null, stages: Record<string, number> = {}): Criterion[] {
   return criteriaOf(body)
     .filter((c) => c.type !== 'removido')
     .map((c) => {
       const type = c.type === 'manual' ? 'manual' : 'auto'
       const mine = cov?.rows.filter((r) => r.id === c.id) ?? []
-      if (type === 'manual') return { id: c.id, type, text: c.text, how: c.how, result: 'manual' }
-      if (!mine.length) return { id: c.id, type, text: c.text, how: c.how || 'automático', result: 'todo' }
+      const same = { id: c.id, type, text: c.text, stage: stages[c.id] ?? null } as const
+      if (type === 'manual') return { ...same, how: c.how, result: mine.some((r) => r.result === 'other') ? 'other' : 'manual' }
+      if (!mine.length) return { ...same, how: c.how || 'automático', result: 'todo' }
       const result = WORST.find((w) => mine.some((r) => r.result === w)) ?? 'todo'
-      const tests = mine.filter((r) => r.test && r.test !== '—').map((r) => r.test)
-      return { id: c.id, type, text: c.text, how: tests.join(' · ') || mine[0].note, result }
+      const tests = mine.filter(hasTest).map((r) => r.test)
+      if (result === 'other') {
+        const before = mine[0].note.replace(/^outra etapa:?\s*/i, '')
+        return { ...same, how: [...tests, before].filter(Boolean).join(' · ') || c.how || 'automático', result }
+      }
+      return { ...same, how: tests.join(' · ') || mine[0].note, result }
     })
 }
 
@@ -287,7 +308,7 @@ export function coverText(criteria: Criterion[], cov: Coverage | null): string {
   const manual = criteria.length - auto.length
   if (!criteria.length) return 'sem critérios CA-NN'
   if (!cov) return [auto.length ? `${auto.length} ${auto.length === 1 ? 'automático' : 'automáticos'}` : '', manual ? `${manual} ${manual === 1 ? 'manual' : 'manuais'}` : ''].filter(Boolean).join(', ')
-  const covered = auto.filter((c) => cov.rows.some((r) => r.id === c.id && r.result !== 'missing')).length
+  const covered = auto.filter((c) => cov.rows.some((r) => r.id === c.id && r.result !== 'missing' && (r.result !== 'other' || hasTest(r)))).length
   return `${covered} de ${auto.length} automáticos cobertos`
 }
 
@@ -352,7 +373,7 @@ export function featureSteps(state: Pick<SpecState, 'group' | 'canImplement'>, c
       const covered = !auto.some((c) => c.result === 'missing' || !cov.rows.some((r) => r.id === c.id))
       st[1] = st[2] = 'done'
       st[3] = failed ? 'blocked' : passed ? 'done' : 'current'
-      st[4] = covered ? 'done' : 'blocked'
+      st[4] = !covered ? 'blocked' : auto.some((c) => c.result === 'other') ? 'pending' : 'done'
       if (critical !== null) st[5] = critical > 0 ? 'blocked' : 'done'
       else if (passed && covered) st[5] = 'current'
       if (st[3] === 'done' && st[4] === 'done' && st[5] === 'done') st[6] = 'current'

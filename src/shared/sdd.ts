@@ -13,7 +13,7 @@ export interface VaultLink {
   candidates: string[]
 }
 
-export type CriterionResult = 'passed' | 'failed' | 'manual' | 'missing' | 'todo'
+export type CriterionResult = 'passed' | 'failed' | 'manual' | 'missing' | 'todo' | 'other'
 
 export interface Criterion {
   id: string
@@ -21,7 +21,10 @@ export interface Criterion {
   text: string
   /** Teste que cobre o critério ou, sem cobertura, como verificar. */
   how: string
+  /** 'other' = fora da etapa conferida por último (feature dividida em etapas). */
   result: CriterionResult
+  /** Etapa da feature que entrega o critério; null = feature sem etapas ou critério não citado nelas. */
+  stage: number | null
 }
 
 /** 'waiting' = parada numa decisão sua (PR aberto, pergunta do orquestrador). */

@@ -1,4 +1,4 @@
-import { approvalHash, coverText, criteriaOf, featureSteps, findSpecs, headline, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, vaultPathFrom } from '../src/main/specCore'
+import { approvalHash, coverText, criteriaOf, featureSteps, findSpecs, headline, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, stagesOf, vaultPathFrom } from '../src/main/specCore'
 
 const BODY = `# Exportar relatório
 
@@ -110,6 +110,25 @@ test('cobertura: o pior resultado do critério vale', () => {
   expect(coverText(list, cov)).toBe('1 de 1 automáticos cobertos')
   expect(cov.warnings).toEqual(['teste sem critério'])
   expect(coverText(mergeCriteria(BODY, null), null)).toBe('1 automático, 1 manual')
+})
+
+test('feature em etapas: critério de outra etapa não aparece como coberto nem aprovado', () => {
+  const body = BODY.replace('| CA-03 | removido | Antigo | — |', '| CA-03 | auto | Avisa | pytest |\n| CA-04 | auto | Envia | pytest |')
+  const stages = stagesOf(PATH, [
+    { path: 'Dev projects/X/features/exportar/exportar-etapa-1.md', raw: '## CAs desta etapa\n\nCA-01, CA-04 — ver spec.\n\n## Outra\nCA-03' },
+    { path: 'Dev projects/X/features/exportar/exportar-etapa-2.md', raw: '## CAs desta etapa\nCA-02, CA-03' },
+    { path: 'Dev projects/X/features/outra/outra-etapa-3.md', raw: '## CAs desta etapa\nCA-01' }
+  ])
+  expect(stages).toEqual({ 'CA-01': 1, 'CA-04': 1, 'CA-02': 2, 'CA-03': 2 })
+
+  const cov = parseCoverage('| CA-01 | auto | t::a | passou |\n| CA-02 | manual | — | outra etapa |\n| CA-03 | auto | — | outra etapa |\n| CA-04 | auto | t::d | outra etapa: passou em abc12345 |', {})
+  const list = mergeCriteria(body, cov, stages)
+  expect(list.map((c) => [c.result, c.stage])).toEqual([['passed', 1], ['other', 2], ['other', 2], ['other', 1]])
+  expect(list.map((c) => c.how)).toEqual(['t::a', 'abrir', 'pytest', 't::d · passou em abc12345'])
+  expect(coverText(list, cov)).toBe('2 de 3 automáticos cobertos')
+  expect(featureSteps({ group: 'progress', canImplement: true }, list, cov, 0).slice(3).map((s) => s.state)).toEqual(['current', 'pending', 'done', 'pending'])
+  // Falha de outra etapa continua à vista.
+  expect(mergeCriteria(body, parseCoverage('| CA-01 | auto | t::a | outra etapa: falhou em abc12345 |', {}))[0].result).toBe('failed')
 })
 
 test('etapas: crítico aberto segura a segurança e o PR', () => {

@@ -26,7 +26,7 @@ const GROUPS: { id: FeatureGroup; label: string }[] = [
   { id: 'planning', label: 'Em planejamento' },
   { id: 'archived', label: 'Arquivadas' }
 ]
-const RESULTS: Record<CriterionResult, string> = { passed: 'Passou', failed: 'Falhou', manual: 'Manual', missing: 'Sem teste', todo: 'A fazer' }
+const RESULTS: Record<CriterionResult, string> = { passed: 'Passou', failed: 'Falhou', manual: 'Manual', missing: 'Sem teste', todo: 'A fazer', other: 'Outra etapa' }
 const STEP_HINT = { done: 'concluída', current: 'etapa atual', waiting: 'esperando você', blocked: 'bloqueada', pending: 'a seguir', unknown: 'sem registro no vault' }
 
 const stageTime = (at: string): string => new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -259,7 +259,7 @@ export function FeaturesView(props: Props): React.JSX.Element {
                         {c.text}
                         <small>{c.how}</small>
                       </span>
-                      <span className={`res ${c.result}`}>{RESULTS[c.result]}</span>
+                      <span className={`res ${c.result}`}>{c.result === 'other' && c.stage ? `Etapa ${c.stage}` : RESULTS[c.result]}</span>
                     </li>
                   ))}
                 </ul>

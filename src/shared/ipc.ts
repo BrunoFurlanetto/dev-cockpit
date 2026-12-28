@@ -170,6 +170,8 @@ export interface PanelLayout {
   dockerCollapsed: boolean
   /** Aba do painel de baixo; sem valor = Docker se o projeto usa Docker, senão To-do. */
   bottomTab?: 'docker' | 'todo'
+  /** Grupo "Em andamento" escondido na lista da tela Features. */
+  featuresProgressHidden?: boolean
 }
 
 export const DEFAULT_LAYOUT: PanelLayout = {

@@ -209,7 +209,8 @@ export function sanitizeLayout(input: unknown): PanelLayout {
     vaultCollapsed: Boolean(raw.vaultCollapsed),
     dockerCollapsed: Boolean(raw.dockerCollapsed),
     ...(raw.bottomTab === 'docker' || raw.bottomTab === 'todo' ? { bottomTab: raw.bottomTab } : {}),
-    ...(raw.vaultMode === 'vault' || raw.vaultMode === 'project' ? { vaultMode: raw.vaultMode } : {})
+    ...(raw.vaultMode === 'vault' || raw.vaultMode === 'project' ? { vaultMode: raw.vaultMode } : {}),
+    ...(raw.featuresProgressHidden === true ? { featuresProgressHidden: true } : {})
   }
 }
 

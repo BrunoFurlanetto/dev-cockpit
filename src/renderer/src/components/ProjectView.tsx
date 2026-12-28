@@ -1036,6 +1036,8 @@ export function ProjectView(props: Props): React.JSX.Element {
           visible={active}
           vaultChange={vaultChange}
           slot={slot}
+          progressHidden={Boolean(layout.featuresProgressHidden)}
+          onToggleProgress={() => setLayout({ featuresProgressHidden: !layout.featuresProgressHidden })}
           onPlan={() => planFeature()}
           onBoard={sessions.some((s) => s.board === 'feature' && !s.exited) ? () => openBoard('feature') : undefined}
           onAdjust={(spec, text) => sendAdjust(adjustSpecPrompt(spec, text))}

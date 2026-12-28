@@ -35,6 +35,12 @@ describe('sanitizeLayout', () => {
     expect(sanitizeLayout({ vaultMode: 'vault' }).vaultMode).toBe('vault')
   })
 
+  it('guarda "em andamento" escondido só quando é true', () => {
+    expect(sanitizeLayout({ featuresProgressHidden: true }).featuresProgressHidden).toBe(true)
+    expect('featuresProgressHidden' in sanitizeLayout({ featuresProgressHidden: 'sim' })).toBe(false)
+    expect('featuresProgressHidden' in sanitizeLayout({})).toBe(false)
+  })
+
   it('descarta vaultMode inválido', () => {
     expect('vaultMode' in sanitizeLayout({ vaultMode: 'x' })).toBe(false)
   })

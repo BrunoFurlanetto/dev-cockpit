@@ -3569,6 +3569,12 @@ button.today-project:hover {
 .sdd-progress {
   --tone: var(--accent);
 }
+.sdd-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
 .sdd-group-name {
   font: 600 10px var(--font-ui);
   letter-spacing: 0.12em;

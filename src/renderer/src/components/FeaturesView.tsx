@@ -10,6 +10,9 @@ interface Props {
   vaultChange: VaultChange | null
   /** Coluna da direita (junto do terminal) onde entram os links do vault. */
   slot: HTMLElement | null
+  /** Grupo "Em andamento" escondido na lista (salvo no layout do projeto). */
+  progressHidden: boolean
+  onToggleProgress: () => void
   onPlan: () => void
   /** Volta ao quadro do planejamento em andamento, se houver. */
   onBoard?: () => void
@@ -32,7 +35,7 @@ const STEP_HINT = { done: 'concluída', current: 'etapa atual', waiting: 'espera
 const stageTime = (at: string): string => new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export function FeaturesView(props: Props): React.JSX.Element {
-  const { project, visible, vaultChange, slot, onPlan, onBoard, onAdjust, onImplement, onNote, onOpenSettings } = props
+  const { project, visible, vaultChange, slot, progressHidden, onToggleProgress, onPlan, onBoard, onAdjust, onImplement, onNote, onOpenSettings } = props
   const [data, setData] = useState<FeatureList | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [detail, setDetail] = useState<FeatureDetail | null>(null)
@@ -53,10 +56,11 @@ export function FeaturesView(props: Props): React.JSX.Element {
     }
   }, [project.id, visible, vaultChange, nonce])
 
-  // Sem escolha (ou com a spec escolhida removida): a primeira que espera por você.
+  // Sem escolha (ou com a spec escolhida removida): a primeira que espera por você; as escondidas, só se não houver outra.
   const list = data?.features ?? []
+  const open = GROUPS.slice(0, 4).flatMap((g) => list.filter((f) => f.group === g.id))
   const current =
-    list.find((f) => f.path === selected)?.path ?? GROUPS.slice(0, 4).flatMap((g) => list.filter((f) => f.group === g.id))[0]?.path ?? null
+    list.find((f) => f.path === selected)?.path ?? (open.find((f) => !(progressHidden && f.group === 'progress')) ?? open[0])?.path ?? null
 
   useEffect(() => {
     if (!visible) return
@@ -105,10 +109,21 @@ export function FeaturesView(props: Props): React.JSX.Element {
         {GROUPS.map((g) => {
           const items = list.filter((f) => f.group === g.id)
           if (!items.length || (g.id === 'archived' && !archived)) return null
+          const hidden = g.id === 'progress' && progressHidden
           return (
             <div key={g.id} className={`sdd-group sdd-${g.id}`}>
-              <span className="sdd-group-name">{g.label}</span>
-              {items.map((f) => (
+              <div className="sdd-group-head">
+                <span className="sdd-group-name">
+                  {g.label}
+                  {hidden && ` (${items.length})`}
+                </span>
+                {g.id === 'progress' && (
+                  <button className="link-btn" aria-expanded={!hidden} aria-label={`${hidden ? 'Mostrar' : 'Esconder'} features em andamento`} onClick={onToggleProgress}>
+                    {hidden ? 'mostrar' : 'esconder'}
+                  </button>
+                )}
+              </div>
+              {!hidden && items.map((f) => (
                 <button key={f.path} className={`sdd-item ${f.path === current ? 'active' : ''}`} aria-current={f.path === current} onClick={() => setSelected(f.path)}>
                   <span className="sdd-slug">{f.slug}</span>
                   <span className={`sdd-sub ${f.critical && g.id !== 'archived' ? 'crit' : ''}`}>{f.sub}</span>

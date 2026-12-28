@@ -62,6 +62,8 @@ export interface FeatureDetail extends FeatureSummary {
   canApprove: boolean
   /** Pode ir para implementação (mesma regra do checar-cobertura.py). */
   canImplement: boolean
+  /** A implementação já começou: não oferecer de novo. */
+  started: boolean
   /** Hash do que está na tela; a aprovação só vale se o arquivo ainda bater com ele. */
   hash: string
   criteria: Criterion[]

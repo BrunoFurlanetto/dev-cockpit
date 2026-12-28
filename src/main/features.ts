@@ -5,7 +5,7 @@ import type { ProjectInfo } from '@shared/ipc'
 import type { ActionResult, Criterion, FeatureDetail, FeatureList, FeatureSummary, ProjectAlerts, ProjectDraft, VaultLink } from '@shared/sdd'
 import { parseDraft } from './draftCore'
 import { criticalCount } from './securityCore'
-import { coverText, featureSteps, findSpecs, headline, looseName, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, stagesOf, usesStage, vaultPathFrom, type Coverage, type SpecFile, type SpecState, type Stage } from './specCore'
+import { coverText, featureSteps, findSpecs, headline, implementationStarted, looseName, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, stagesOf, usesStage, vaultPathFrom, type Coverage, type SpecFile, type SpecState, type Stage } from './specCore'
 import { getVaultLinks, setVaultLink } from './state'
 import { pythonCommands, runTool } from './tool'
 import { getVaultSummary, notePaths, notesUnder, readRawNote } from './vault'
@@ -159,6 +159,7 @@ function detailIn(folder: string, path: string): FeatureDetail | null {
     ...state,
     title,
     goal,
+    started: implementationStarted(s.state.group, s.stage),
     criteria: s.criteria,
     cover: coverText(s.criteria, s.coverage),
     coverCommit: s.coverage?.commit ?? null,

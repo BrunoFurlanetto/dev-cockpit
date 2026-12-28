@@ -346,6 +346,9 @@ export function parseStage(fm: Record<string, string>): Stage | null {
 /** Só uma spec aprovada e em aberto segue a etapa gravada: a aprovação vem antes. */
 export const usesStage = (group: SpecState['group']): boolean => group === 'approved' || group === 'progress'
 
+/** Já em implementação: pelo status da spec ou pela etapa que o orchestrator gravou antes de o status mudar. */
+export const implementationStarted = (group: SpecState['group'], stage: Stage | null): boolean => group === 'progress' || (group === 'approved' && stage !== null)
+
 /**
  * Com `etapa.md`, vale a etapa gravada pelo orchestrator; teste que falhou e
  * crítico em aberto continuam visíveis nas outras etapas. Sem ele, a etapa é

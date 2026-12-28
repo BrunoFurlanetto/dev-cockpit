@@ -1,4 +1,4 @@
-import { approvalHash, coverText, criteriaOf, featureSteps, findSpecs, headline, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, stagesOf, vaultPathFrom } from '../src/main/specCore'
+import { approvalHash, coverText, criteriaOf, featureSteps, findSpecs, headline, implementationStarted, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, stagesOf, vaultPathFrom } from '../src/main/specCore'
 
 const BODY = `# Exportar relatório
 
@@ -149,6 +149,15 @@ test('path do vault no CLAUDE.md; recusa caminho que escapa', () => {
   expect(vaultPathFrom('**Path do projeto:** a definir')).toBeNull()
   expect(vaultPathFrom('**Path do projeto:** ../fora')).toBeNull()
   expect(vaultPathFrom('**Path do projeto:** C:/fora')).toBeNull()
+})
+
+test('implementação iniciada vale pelo status ou pela etapa gravada', () => {
+  const stage = parseStage({ etapa: 'contratos', situacao: 'em-andamento' })
+  expect(implementationStarted('approved', null)).toBe(false)
+  expect(implementationStarted('approved', stage)).toBe(true)
+  expect(implementationStarted('progress', null)).toBe(true)
+  // Spec mudou no meio do caminho: volta a pedir aprovação.
+  expect(implementationStarted('waiting', stage)).toBe(false)
 })
 
 test('etapa gravada pelo orquestrador vale mais que a dedução', () => {

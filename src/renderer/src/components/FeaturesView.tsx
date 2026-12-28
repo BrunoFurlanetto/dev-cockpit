@@ -198,7 +198,7 @@ export function FeaturesView(props: Props): React.JSX.Element {
                 </ul>
               </div>
             )}
-            {(d.canApprove || d.canImplement) && (
+            {(d.canApprove || (d.canImplement && !d.started)) && (
               <div className={`sdd-box ${d.canApprove ? 'warn' : 'ok'} sdd-approve`}>
                 <span>
                   {d.canApprove

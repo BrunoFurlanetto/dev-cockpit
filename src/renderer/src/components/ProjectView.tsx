@@ -23,7 +23,7 @@ import {
 import { agentMention } from '@shared/agents'
 import type { ProjectAlerts } from '@shared/sdd'
 import { PLANNER_AGENT } from '@shared/sdd'
-import { adjustSpecPrompt, fixFindingPrompt, newProjectPrompt, PLAN_FEATURE_PROMPT, FIRST_FEATURE_PROMPT, RESUME_FEATURE_PROMPT, RESUME_PROJECT_PROMPT, SAVE_DRAFT_PROMPT } from '../sddPrompts'
+import { adjustSpecPrompt, closeFeaturePrompt, fixFindingPrompt, newProjectPrompt, PLAN_FEATURE_PROMPT, FIRST_FEATURE_PROMPT, RESUME_FEATURE_PROMPT, RESUME_PROJECT_PROMPT, SAVE_DRAFT_PROMPT } from '../sddPrompts'
 import { FeaturesView } from './FeaturesView'
 import { SecurityView } from './SecurityView'
 import { NewProjectView } from './NewProjectView'
@@ -1042,6 +1042,7 @@ export function ProjectView(props: Props): React.JSX.Element {
           onBoard={sessions.some((s) => s.board === 'feature' && !s.exited) ? () => openBoard('feature') : undefined}
           onAdjust={(spec, text) => sendAdjust(adjustSpecPrompt(spec, text))}
           onImplement={implementSpec}
+          onClose={(path) => sendAdjust(closeFeaturePrompt(path))}
           onNote={openNote}
           onOpenSettings={onOpenSettings}
         />

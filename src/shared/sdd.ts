@@ -64,6 +64,8 @@ export interface FeatureDetail extends FeatureSummary {
   canImplement: boolean
   /** A implementação já começou: não oferecer de novo. */
   started: boolean
+  /** PR da feature inteira esperando você: depois do merge, dá para encerrar. */
+  canClose: boolean
   /** Hash do que está na tela; a aprovação só vale se o arquivo ainda bater com ele. */
   hash: string
   criteria: Criterion[]

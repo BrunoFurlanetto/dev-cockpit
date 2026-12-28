@@ -24,6 +24,24 @@ export function implementSpecPrompt(path: string): string {
   ].join('\n\n')
 }
 
+/** O merge é do usuário; arquivar por último mantém a feature à vista até as notas estarem prontas. */
+export function closeFeaturePrompt(path: string): string {
+  return [
+    `Fiz o merge do PR final da feature da spec \`${one(path)}\` do vault. Como orquestrador, faça o fechamento do ciclo da skill implementar-feature (Passo 9).`,
+    'Antes, confirme no repositório que o PR foi mesmo mergeado e que não falta nenhuma etapa da feature. Se faltar algo, pare e me avise, sem mudar o vault.',
+    'Tudo certo, registre a etapa com `checar-cobertura.py etapa <spec> encerramento`.',
+    [
+      'Atualize a documentação no vault, nesta ordem:',
+      '1. memory.md: as decisões da feature que ainda não estão lá, como novos ADRs no fim da seção.',
+      '2. modules/: a doc de cada módulo alterado, conferida com o código que foi para o merge.',
+      '3. session-log.md: a entrada de fechamento no fim.',
+      '4. Só depois disso, a spec com status arquivado e a pasta da feature em features/Arquivados/.',
+      '5. index.md: a feature na seção Arquivadas e os módulos em dia.'
+    ].join('\n'),
+    'Não altere código, critérios, aprovado_em nem aprovacao_hash. No fim, liste as notas atualizadas e o que não conseguiu atualizar.'
+  ].join('\n\n')
+}
+
 /** Testado com o Claude Code 2.1.358: sem isto, as perguntas vêm como texto e o quadro não tem o que mostrar. */
 const boardRules = (part: string, total: number): string =>
   [

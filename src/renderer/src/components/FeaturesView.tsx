@@ -18,6 +18,8 @@ interface Props {
   onBoard?: () => void
   onAdjust: (spec: FeatureDetail, request: string) => void
   onImplement: (path: string) => void
+  /** Depois do merge: o orquestrador atualiza o vault e arquiva a feature. */
+  onClose: (path: string) => void
   onNote: (path: string) => void
   onOpenSettings: () => void
 }
@@ -35,13 +37,14 @@ const STEP_HINT = { done: 'concluída', current: 'etapa atual', waiting: 'espera
 const stageTime = (at: string): string => new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export function FeaturesView(props: Props): React.JSX.Element {
-  const { project, visible, vaultChange, slot, progressHidden, onToggleProgress, onPlan, onBoard, onAdjust, onImplement, onNote, onOpenSettings } = props
+  const { project, visible, vaultChange, slot, progressHidden, onToggleProgress, onPlan, onBoard, onAdjust, onImplement, onClose, onNote, onOpenSettings } = props
   const [data, setData] = useState<FeatureList | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [detail, setDetail] = useState<FeatureDetail | null>(null)
   const [archived, setArchived] = useState(false)
   const [adjusting, setAdjusting] = useState(false)
   const [request, setRequest] = useState('')
+  const [closing, setClosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [nonce, setNonce] = useState(0)
@@ -79,6 +82,7 @@ export function FeaturesView(props: Props): React.JSX.Element {
     setAdjusting(false)
     setRequest('')
     setMessage(null)
+    setClosing(false)
   }, [current])
 
   const approve = async (d: FeatureDetail): Promise<void> => {
@@ -215,6 +219,26 @@ export function FeaturesView(props: Props): React.JSX.Element {
                 ) : (
                   <button className="btn btn-primary" onClick={() => onImplement(d.path)}>
                     Implementar com Claude
+                  </button>
+                )}
+              </div>
+            )}
+            {d.canClose && (
+              <div className="sdd-box warn sdd-approve">
+                <span>
+                  {closing
+                    ? 'Encerramento pedido ao Claude. Acompanhe na conversa; no fim, a feature vai para Arquivadas.'
+                    : 'Já fez o merge do PR? Falta encerrar: o orquestrador atualiza as notas do vault e arquiva a feature.'}
+                </span>
+                {!closing && (
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setClosing(true)
+                      onClose(d.path)
+                    }}
+                  >
+                    Fiz o merge, encerrar
                   </button>
                 )}
               </div>

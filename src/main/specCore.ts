@@ -321,11 +321,13 @@ const STEP_NAMES: [string, string][] = [
   ['Testes', 'Rafael'],
   ['Cobertura', 'script'],
   ['Segurança', 'Ana'],
-  ['Revisão e PR', 'Pedro']
+  ['Revisão e PR', 'Pedro'],
+  ['Encerramento', 'Orquestrador']
 ]
 
 /** Posição de cada etapa do script em STEP_NAMES ("Spec" vem da aprovação). */
-const STAGES = ['spec', 'contratos', 'codigo', 'testes', 'cobertura', 'seguranca', 'revisao']
+const STAGES = ['spec', 'contratos', 'codigo', 'testes', 'cobertura', 'seguranca', 'revisao', 'encerramento']
+const REVIEW = STAGES.indexOf('revisao')
 const SITUATIONS: Record<string, StepState> = { 'em-andamento': 'current', bloqueada: 'blocked', 'aguardando-bruno': 'waiting' }
 
 export interface Stage {
@@ -356,7 +358,7 @@ export const implementationStarted = (group: SpecState['group'], stage: Stage | 
  * rastro no vault: antes da cobertura ficam como "sem registro".
  */
 export function featureSteps(state: Pick<SpecState, 'group' | 'canImplement'>, criteria: Criterion[], cov: Coverage | null, critical: number | null, stage: Stage | null = null): FeatureStep[] {
-  const st: StepState[] = Array(7).fill('pending')
+  const st: StepState[] = Array(STEP_NAMES.length).fill('pending')
   if (state.group === 'archived') st.fill('done')
   else if (!usesStage(state.group)) st[0] = 'current'
   else if (stage) {
@@ -383,6 +385,16 @@ export function featureSteps(state: Pick<SpecState, 'group' | 'canImplement'>, c
     }
   }
   return STEP_NAMES.map(([label, who], i) => ({ label, who, state: st[i] }))
+}
+
+/**
+ * Hora de encerrar: PR da feature inteira nas suas mãos. PR de etapa não conta,
+ * porque os critérios das outras etapas ainda não passaram. Se o merge foi
+ * feito, quem confere é o orchestrator.
+ */
+export function readyToClose(state: Pick<SpecState, 'group' | 'canImplement'>, criteria: Criterion[], cov: Coverage | null, critical: number | null, stage: Stage | null): boolean {
+  if (!usesStage(state.group) || critical || criteria.some((c) => c.type === 'auto' && c.result !== 'passed')) return false
+  return featureSteps(state, criteria, cov, critical, stage)[REVIEW].state === (stage ? 'waiting' : 'current')
 }
 
 // ---------- Ligação repositório ↔ vault ----------

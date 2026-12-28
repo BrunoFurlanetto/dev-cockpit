@@ -1,4 +1,4 @@
-import { approvalHash, coverText, criteriaOf, featureSteps, findSpecs, headline, implementationStarted, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, sidePath, specState, stagesOf, vaultPathFrom } from '../src/main/specCore'
+import { approvalHash, coverText, criteriaOf, featureSteps, findSpecs, headline, implementationStarted, mergeCriteria, parseCoverage, parseStage, rawFrontmatter, readyToClose, sidePath, specState, stagesOf, vaultPathFrom } from '../src/main/specCore'
 
 const BODY = `# Exportar relatório
 
@@ -126,7 +126,7 @@ test('feature em etapas: critério de outra etapa não aparece como coberto nem 
   expect(list.map((c) => [c.result, c.stage])).toEqual([['passed', 1], ['other', 2], ['other', 2], ['other', 1]])
   expect(list.map((c) => c.how)).toEqual(['t::a', 'abrir', 'pytest', 't::d · passou em abc12345'])
   expect(coverText(list, cov)).toBe('2 de 3 automáticos cobertos')
-  expect(featureSteps({ group: 'progress', canImplement: true }, list, cov, 0).slice(3).map((s) => s.state)).toEqual(['current', 'pending', 'done', 'pending'])
+  expect(featureSteps({ group: 'progress', canImplement: true }, list, cov, 0).slice(3).map((s) => s.state)).toEqual(['current', 'pending', 'done', 'pending', 'pending'])
   // Falha de outra etapa continua à vista.
   expect(mergeCriteria(body, parseCoverage('| CA-01 | auto | t::a | outra etapa: falhou em abc12345 |', {}))[0].result).toBe('failed')
 })
@@ -135,7 +135,7 @@ test('etapas: crítico aberto segura a segurança e o PR', () => {
   const cov = parseCoverage('| CA-01 | auto | t | passou |', {})
   const list = mergeCriteria(BODY, cov)
   const st = (n: number | null): string[] => featureSteps({ group: 'progress', canImplement: true }, list, cov, n).map((s) => s.state)
-  expect(st(1)).toEqual(['done', 'done', 'done', 'done', 'done', 'blocked', 'pending'])
+  expect(st(1)).toEqual(['done', 'done', 'done', 'done', 'done', 'blocked', 'pending', 'pending'])
   expect(st(0)[6]).toBe('current')
   expect(featureSteps({ group: 'progress', canImplement: true }, list, null, null)[2].state).toBe('unknown')
 })
@@ -163,14 +163,34 @@ test('implementação iniciada vale pelo status ou pela etapa gravada', () => {
 test('etapa gravada pelo orquestrador vale mais que a dedução', () => {
   const steps = (etapa: string, situacao: string, group: 'approved' | 'progress' | 'waiting' = 'progress', critical: number | null = null): string[] =>
     featureSteps({ group, canImplement: true }, [], null, critical, parseStage({ etapa, situacao, atualizado: '2026-12-26T22:40' })).map((s) => s.state)
-  expect(steps('codigo', 'em-andamento')).toEqual(['done', 'done', 'current', 'pending', 'pending', 'pending', 'pending'])
+  expect(steps('codigo', 'em-andamento')).toEqual(['done', 'done', 'current', 'pending', 'pending', 'pending', 'pending', 'pending'])
   expect(steps('contratos', 'aguardando-bruno', 'approved')[1]).toBe('waiting')
   expect(steps('testes', 'bloqueada')[3]).toBe('blocked')
   // Correção recomeçou, mas o crítico segue em aberto.
   expect(steps('codigo', 'em-andamento', 'progress', 1)[5]).toBe('blocked')
   // Spec esperando aprovação: a etapa gravada antes não conta.
-  expect(steps('revisao', 'em-andamento', 'waiting')).toEqual(['current', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending'])
+  expect(steps('revisao', 'em-andamento', 'waiting')).toEqual(['current', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending'])
   expect(parseStage({ etapa: 'deploy', situacao: 'em-andamento' })).toBeNull()
   expect(parseStage({ etapa: 'codigo', situacao: 'constructor' })).toBeNull()
   expect(parseStage({ etapa: 'codigo', situacao: 'bloqueada', atualizado: 'ontem' })?.at).toBeNull()
+})
+
+test('encerramento: só com o PR da feature inteira esperando você', () => {
+  const at = (etapa: string, situacao = 'em-andamento'): ReturnType<typeof parseStage> => parseStage({ etapa, situacao })
+  const cov = parseCoverage('| CA-01 | auto | t | passou |', {})
+  const list = mergeCriteria(BODY, cov)
+  const p = { group: 'progress', canImplement: true } as const
+  expect(readyToClose(p, list, cov, 0, at('revisao', 'aguardando-bruno'))).toBe(true)
+  expect(readyToClose(p, list, cov, 0, null)).toBe(true)
+  // PR ainda sendo aberto, correção em curso, encerramento em curso, crítico, spec alterada e arquivada.
+  expect(readyToClose(p, list, cov, 0, at('revisao'))).toBe(false)
+  expect(readyToClose(p, list, cov, 0, at('codigo', 'aguardando-bruno'))).toBe(false)
+  expect(readyToClose(p, list, cov, 0, at('encerramento'))).toBe(false)
+  expect(readyToClose(p, list, cov, 1, at('revisao', 'aguardando-bruno'))).toBe(false)
+  for (const group of ['waiting', 'archived'] as const) expect(readyToClose({ ...p, group }, list, cov, 0, at('revisao', 'aguardando-bruno'))).toBe(false)
+  // PR de uma etapa: há critério que só passa em outra.
+  const part = parseCoverage('| CA-01 | auto | t | outra etapa |', {})
+  expect(readyToClose(p, mergeCriteria(BODY, part), part, 0, at('revisao', 'aguardando-bruno'))).toBe(false)
+  expect(featureSteps(p, list, cov, 0, at('encerramento')).at(-1)).toEqual({ label: 'Encerramento', who: 'Orquestrador', state: 'current' })
+  expect(featureSteps({ ...p, group: 'archived' }, list, cov, 0).every((s) => s.state === 'done')).toBe(true)
 })
